@@ -11,8 +11,9 @@ import type { Billing } from '../../shared/catalog';
 
 export function nextPathFor(me: Me): string {
   if (!me.user) return '/login';
-  if (me.isAdmin && !me.user.role) return '/admin';
   const active = me.entitlement?.status === 'active';
+  // Admins land in Admin unless they also run an active owner or firm workspace.
+  if (me.isAdmin && (!me.user.role || (!active && me.user.role !== 'cpa'))) return '/admin';
   if (me.user.role === 'cpa') return me.onboarded ? '/firm' : '/onboarding';
   if (!active) return '/plans';
   return me.onboarded ? '/app' : '/onboarding';

@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { Gift, ArrowRight, Clock, DollarSign, Star, ShieldCheck, CalendarCheck, Mail, CheckCircle2, Users, Pencil, FileCheck2, Bell, Sun, Heart } from 'lucide-react';
 import { Scene, WalkScene, NightTableScene, DinnerScene, OnePageScene } from '../components/scenes';
 import { SitePage } from '../components/Site';
-import { ShieldGauge, statusTone } from '../components/brand';
 import { PlanInputs, ResultCard, RoleSliders, usePaySplit } from '../components/PaySplit';
 import { Pricing } from '../components/Pricing';
 import { Button, Card, Eyebrow, Input, MoneyInput, Slider, cx, money, toast } from '../components/ui';
@@ -138,7 +137,7 @@ export default function Landing() {
 
         {/* Workspace panel */}
         <div className="relative mx-auto max-w-7xl px-5 pb-16 lg:px-8">
-          <div className="grid items-stretch gap-0 overflow-hidden rounded-[28px] shadow-lift lg:grid-cols-[1fr_auto_1.25fr]">
+          <div className="grid items-stretch gap-0 overflow-hidden rounded-[28px] shadow-lift lg:grid-cols-[1fr_1.25fr]">
             <div className="relative bg-ink p-7 text-cream sm:p-9">
               <span className="kicker inline-flex items-center gap-2 rounded-full bg-emerald/40 px-3 py-1 !text-[11px] text-[#BFE3CF]">
                 <span className="size-1.5 rounded-full bg-[#7DD3A8]" /> Your owner shield
@@ -171,21 +170,12 @@ export default function Landing() {
               </div>
             </div>
 
-            <div className="relative hidden items-center justify-center bg-gradient-to-r from-ink to-white px-2 lg:flex">
-              <div className="-mx-16 drop-shadow-[0_20px_40px_rgba(18,38,32,0.35)]">
-                <ShieldGauge score={r.score} label={r.status === 'aligned' ? 'On track' : r.status === 'overpaying' ? 'Overpaying' : r.status === 'no-profit' ? 'No profit yet' : 'Check split'} tone={statusTone(r.status)} size={230} />
-              </div>
-            </div>
-
             <div className="bg-white p-7 sm:p-9">
               <div className="mb-6 flex items-center justify-between">
                 <h2 className="text-2xl font-semibold">Your split, live</h2>
                 <span className="flex items-center gap-1.5 rounded-full bg-sage px-3 py-1 text-xs font-semibold text-emerald">
                   <span className="size-1.5 animate-pulse rounded-full bg-emerald" /> Live
                 </span>
-              </div>
-              <div className="mb-6 flex justify-center lg:hidden">
-                <ShieldGauge score={r.score} label={r.status === 'aligned' ? 'On track' : 'Check split'} tone={statusTone(r.status)} size={170} />
               </div>
               <RoleSliders plan={plan} onChange={setPlan} showRoles={false} compact />
               <div className="mt-7 grid grid-cols-3 divide-x divide-line border-t border-line pt-5">

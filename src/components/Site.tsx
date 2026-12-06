@@ -36,9 +36,16 @@ export function SiteHeader() {
         </nav>
         <div className="hidden items-center gap-2 lg:flex">
           {me?.user ? (
-            <Button to={homeFor(me)} icon={<ArrowRight className="size-4" />}>
-              My dashboard
-            </Button>
+            <>
+              {me.isAdmin ? (
+                <Button variant="outline" to="/admin">
+                  Admin
+                </Button>
+              ) : null}
+              <Button to={homeFor(me)} icon={<ArrowRight className="size-4" />}>
+                My dashboard
+              </Button>
+            </>
           ) : (
             <>
               <Button variant="ghost" to="/login">
@@ -64,9 +71,16 @@ export function SiteHeader() {
         </nav>
         <div className="mt-4 flex gap-2" onClick={() => setOpen(false)}>
           {me?.user ? (
-            <Button className="flex-1" to={homeFor(me)}>
-              My dashboard
-            </Button>
+            <>
+              {me.isAdmin ? (
+                <Button className="flex-1" variant="outline" to="/admin">
+                  Admin
+                </Button>
+              ) : null}
+              <Button className="flex-1" to={homeFor(me)}>
+                My dashboard
+              </Button>
+            </>
           ) : (
             <>
               <Button className="flex-1" variant="outline" to="/login">
