@@ -7,12 +7,14 @@ import { cx } from './ui';
  * `photo` path in /public (e.g. public/img/why-walk.jpg) and it replaces the
  * illustration automatically; if the file is missing, the illustration stays.
  */
-export function Scene({ photo, alt, children, className }: { photo?: string; alt: string; children: ReactNode; className?: string }) {
+export function Scene({ photo, alt, children, className, eager, position }: { photo?: string; alt: string; children: ReactNode; className?: string; eager?: boolean; position?: string }) {
   const [ok, setOk] = useState(true);
   return (
     <div className={cx('relative overflow-hidden', className)} role="img" aria-label={alt}>
       <div className="absolute inset-0 [&>svg]:h-full [&>svg]:w-full">{children}</div>
-      {photo && ok ? <img src={photo} alt={alt} loading="lazy" onError={() => setOk(false)} className="absolute inset-0 h-full w-full object-cover" /> : null}
+      {photo && ok ? (
+        <img src={photo} alt={alt} loading={eager ? 'eager' : 'lazy'} decoding="async" onError={() => setOk(false)} className="absolute inset-0 h-full w-full object-cover" style={position ? { objectPosition: position } : undefined} />
+      ) : null}
     </div>
   );
 }

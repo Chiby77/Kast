@@ -97,8 +97,12 @@ export default function Landing() {
 
       {/* ---------------- Hero ---------------- */}
       <section className="relative overflow-hidden">
-        <div className="absolute inset-x-0 top-0 hidden h-[760px] md:block">
-          <HeroScene className="h-full w-full" align="xMidYMax" />
+        <div className="absolute top-0 right-0 h-[640px] w-full md:h-[760px] md:w-[60%]">
+          <Scene photo="/img/hero.jpg" alt="A father and son laughing together at the breakfast table" className="h-full w-full" eager position="40% 30%">
+            <HeroScene className="h-full w-full" align="xMidYMax" />
+          </Scene>
+          <div className="absolute inset-0 bg-cream/85 md:bg-transparent md:bg-gradient-to-r md:from-cream md:via-cream/35 md:to-cream/0" />
+          <div className="absolute inset-x-0 bottom-0 h-48 bg-gradient-to-b from-transparent to-cream" />
         </div>
         <div className="relative mx-auto max-w-7xl px-5 pt-12 pb-10 md:pt-20 lg:px-8">
           <div className="max-w-[600px]">
@@ -212,7 +216,7 @@ export default function Landing() {
 
           <div className="mt-12 grid gap-5 lg:grid-cols-[1.55fr_1fr]">
             <div className="grid overflow-hidden border border-white/10 bg-ink-2/60 sm:grid-cols-[1.1fr_1fr]">
-              <Scene photo="/img/why-walk.jpg" alt="A parent walking a woodland path with two children at golden hour" className="min-h-[280px]">
+              <Scene photo="/img/why-walk.jpg" alt="A family walking a woodland path in autumn" className="min-h-[280px]">
                 <WalkScene />
               </Scene>
               <SceneCopy kicker="What the hours buy" title="The six o'clock walk">
@@ -220,7 +224,7 @@ export default function Landing() {
               </SceneCopy>
             </div>
             <div className="flex flex-col overflow-hidden border border-white/10 bg-ink-2/60">
-              <Scene photo="/img/why-dinner.jpg" alt="Two hands meeting across a family dinner table" className="h-[200px]">
+              <Scene photo="/img/why-dinner.jpg" alt="A family laughing together over lunch" className="h-[200px]" position="50% 22%">
                 <DinnerScene />
               </Scene>
               <SceneCopy kicker="What the Shield protects" title="A dinner nobody interrupts">
@@ -228,7 +232,7 @@ export default function Landing() {
               </SceneCopy>
             </div>
             <div className="flex flex-col overflow-hidden border border-white/10 bg-ink-2/60 lg:col-span-1">
-              <Scene photo="/img/why-page.jpg" alt="A closed laptop and a single page of numbers in morning light" className="h-[200px]">
+              <Scene photo="/img/why-page.jpg" alt="A coffee and a closed laptop in morning light" className="h-[200px]" position="50% 68%">
                 <OnePageScene align="xMidYMax" />
               </Scene>
               <SceneCopy kicker="What you stop doing" title="One page. Then the laptop closes.">
@@ -257,7 +261,7 @@ export default function Landing() {
       <section className="bg-white py-20 sm:py-24">
         <div className="mx-auto grid max-w-7xl items-center gap-12 px-5 lg:grid-cols-[1fr_1.15fr] lg:px-8">
           <div>
-            <Scene photo="/img/kitchen-night.jpg" alt="A laptop glowing on a kitchen table late at night" className="aspect-[4/3] rounded-[22px] shadow-lift">
+            <Scene photo="/img/kitchen-night.jpg" alt="A woman working on her laptop late at night" className="aspect-[4/3] rounded-[22px] shadow-lift">
               <NightTableScene />
             </Scene>
           </div>
@@ -572,7 +576,7 @@ function RelationshipSection() {
               Build the base, then grow
             </Button>
           </div>
-          <Scene photo="/img/scale-walk.jpg" alt="A family walking together through a sunlit wood" className="min-h-[260px]">
+          <Scene photo="/img/scale-walk.jpg" alt="A father carrying his child on his shoulders through a forest" className="min-h-[260px]">
             <WalkScene />
           </Scene>
         </div>

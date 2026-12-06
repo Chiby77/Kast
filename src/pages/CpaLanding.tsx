@@ -1,3 +1,4 @@
+import { Scene } from '../components/scenes';
 import { ArrowRight, Clock3, FileSignature, Handshake, Palette, Send, Users, CheckCircle2 } from 'lucide-react';
 import { SitePage } from '../components/Site';
 import { Pricing } from '../components/Pricing';
@@ -24,7 +25,11 @@ export default function CpaLanding() {
             </div>
             <p className="mt-3 text-xs text-cream/50">A sample client is waiting when you sign in. Run a report before you add anyone real.</p>
           </div>
-          <Card className="self-center border-white/10 bg-white/5 p-7 text-cream shadow-none">
+          <div className="space-y-5 self-center">
+          <Scene photo="/img/cpa.jpg" alt="An advisor and a business owner reviewing numbers together" className="hidden h-56 rounded-[20px] border border-white/10 lg:block" position="50% 40%">
+            <div className="h-full w-full bg-white/5" />
+          </Scene>
+          <Card className="border-white/10 bg-white/5 p-7 text-cream shadow-none">
             <p className="kicker text-gold">How a tax client becomes an advisory client</p>
             <ol className="mt-4 space-y-5">
               {[
@@ -42,6 +47,7 @@ export default function CpaLanding() {
               ))}
             </ol>
           </Card>
+          </div>
         </div>
       </section>
 

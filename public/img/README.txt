@@ -1,12 +1,16 @@
-Optional photos for the marketing pages.
+Photos for the marketing pages. Each file replaces a built-in illustration;
+delete a file and the illustration comes back.
 
-Drop a JPG with one of these names here and it replaces the matching
-illustration automatically (no code change). Landscape, at least 1200px wide.
+All photos are from Unsplash (https://unsplash.com/license): free for commercial
+use, no attribution required. Sources, for your records:
 
-  why-walk.jpg       parent and kids walking a path at golden hour   (home: Why it matters, large)
-  why-dinner.jpg     a family dinner table, hands meeting            (home: Why it matters)
-  why-page.jpg       a closed laptop and one page of numbers         (home: Why it matters)
-  kitchen-night.jpg  a laptop glowing on a kitchen table at night    (home: Sunday story)
-  scale-walk.jpg     a family walking in sunlight                    (home: What scaling means)
+  hero.jpg           https://unsplash.com/photos/1606787947511-c34959755d59   home page hero background
+  why-walk.jpg       https://unsplash.com/photos/1768509197249-31b12ea571ac   "The six o'clock walk"
+  why-dinner.jpg     https://unsplash.com/photos/1627662166825-a860471632e4   "A dinner nobody interrupts"
+  why-page.jpg       https://unsplash.com/photos/1601907482852-9b02d7a8716f   "One page. Then the laptop closes."
+  kitchen-night.jpg  https://unsplash.com/photos/1599145700916-a2eb64aac77f   Sunday-night story
+  scale-walk.jpg     https://unsplash.com/photos/1780926539647-abf228c82698   "What scaling actually means here"
+  cpa.jpg            https://unsplash.com/photos/1611095790444-1dfa35e37b52   CPA page hero
 
-If a file is missing, the built-in illustration stays. Use photos you own or license.
+(The links use the image IDs; search the ID on unsplash.com if a link doesn't open directly.)
+To swap one, keep the same file name: landscape, ~1400px wide, under 400 KB.
