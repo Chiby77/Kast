@@ -25,7 +25,11 @@ function makeClient(): Client {
   return createClient({ url: `file:${path.join(DATA_DIR, 'kast.db')}` });
 }
 
-export const client = makeClient();
+let _client: Client | null = null;
+/** Created on first use, so a missing database setting shows up as a clear API error, not a crashed function. */
+export function getClient(): Client {
+  return (_client ??= makeClient());
+}
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
@@ -209,6 +213,7 @@ let ready: Promise<void> | null = null;
 export function ensureSchema(): Promise<void> {
   if (!ready) {
     ready = (async () => {
+      const client = getClient();
       if (!process.env.TURSO_DATABASE_URL && !process.env.LIBSQL_URL) await client.execute('PRAGMA journal_mode = WAL');
       await client.execute('PRAGMA foreign_keys = ON');
       await client.executeMultiple(SCHEMA);
@@ -229,7 +234,7 @@ function clean(params: any[]): InValue[] {
 async function exec(sql: string, params: any[]) {
   await ensureSchema();
   const t = txStore.getStore();
-  return (t ?? client).execute({ sql, args: clean(params) });
+  return (t ?? getClient()).execute({ sql, args: clean(params) });
 }
 
 function toObjects(rs: { columns: string[]; rows: ArrayLike<any>[] }) {
@@ -267,7 +272,7 @@ export async function run(sql: string, ...params: any[]) {
 export async function tx<T>(fn: () => Promise<T>): Promise<T> {
   if (txStore.getStore()) return fn();
   await ensureSchema();
-  const t = await client.transaction('write');
+  const t = await getClient().transaction('write');
   try {
     const r = await txStore.run(t, fn);
     await t.commit();

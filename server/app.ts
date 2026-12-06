@@ -19,8 +19,14 @@ export function createApp() {
   });
 
   // Make sure tables exist before the first query of a cold start.
-  app.use('/api', (_req, _res, next) => {
-    ensureSchema().then(() => next(), next);
+  app.use('/api', (_req, res, next) => {
+    ensureSchema().then(
+      () => next(),
+      (e) => {
+        console.error('[db]', e?.message ?? e);
+        res.status(503).json({ error: 'KAST is being set up. The database is not connected yet.', setup: /TURSO_DATABASE_URL/.test(String(e?.message)) ? 'TURSO_DATABASE_URL missing' : undefined });
+      },
+    );
   });
 
   // Scheduled jobs (Vercel Cron calls this with "Authorization: Bearer $CRON_SECRET").
