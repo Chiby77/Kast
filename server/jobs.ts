@@ -5,6 +5,9 @@
  *  2. VIP match SLA — warn the firm at 36 hours, expire and re-open at 48
  *  3. Bank auto-sync — daily, for owners who switched on auto-apply → drift alerts
  *  4. Feedback clustering — on the 1st and 15th of each month
+ *  5. Activation rescue — email (and SMS when Twilio is set) when a paying customer stalls
+ *     before First Value (24h) or between visits (48h)
+ *  6. Year-end war room — invite VIP owners and their CPA between Nov 1 and Dec 15
  * Each job records what it sent in `events` so nothing is sent twice.
  */
 import { ESTIMATED_TAX_DUE_DATES } from '../shared/constants.js';
@@ -16,6 +19,9 @@ import { plaidConfigured, summarizeBank, syncPlaid } from './sync/plaid.js';
 import { runFeedbackClustering } from './routes2.js';
 import { notifyDrift } from './notify.js';
 import { fmt } from '../shared/engine.js';
+import { firmActivationFor, ownerActivationFor } from './growth.js';
+import { sendSms } from './sms.js';
+import { tierById } from '../shared/catalog.js';
 
 const DAY = 86_400_000;
 const sentOnce = async (userId: string, type: string) => !!await one('SELECT 1 FROM events WHERE user_id = ? AND type = ?', userId, type);
@@ -92,6 +98,51 @@ export async function feedbackCycle(today = new Date()) {
 }
 
 /** Runs every job once. Safe to call often: each job skips work it has already done. */
+/** Progress-based guardrails: the message depends on where the customer is, not on how many days have passed. */
+export async function activationRescue(nowMs = Date.now()) {
+  const paid = await all<UserRow & { tier: string; started_at: string | null }>("SELECT u.*, e.tier, e.started_at FROM users u JOIN entitlements e ON e.user_id = u.id WHERE e.status = 'active'");
+  let sent = 0;
+  for (const u of paid) {
+    const role = tierById(u.tier)?.role;
+    const a = role === 'cpa' ? await firmActivationFor(u) : await ownerActivationFor(u);
+    if (a.fully || !a.current) continue;
+    const start = new Date(u.started_at ?? u.created_at).getTime();
+    const prevDone = a.current > 1 ? a.visits[a.current - 2].doneAt : null;
+    const stalledSince = prevDone && prevDone !== 'set' ? new Date(prevDone).getTime() : start;
+    const due = a.current === 1 ? nowMs - start > DAY : nowMs - stalledSince > 2 * DAY;
+    const key = `rescue_v${a.current}`;
+    if (!due || (await sentOnce(u.id, key))) continue;
+    const v = a.visits[a.current - 1];
+    const first = u.name.split(' ')[0];
+    const lines =
+      a.current === 1
+        ? [`Hey ${first} — you unlocked KAST but haven't seen your number yet. You're about 60 seconds away.`, v.action, 'Usually one quick question gets in the way (like not having your exact profit handy). Hit reply and tell me what\'s blocking you — I\'ll help you finish in 2 minutes.']
+        : [`Hey ${first} — you already locked in step ${a.current - 1}. Nice.`, `Next, ${v.title.toLowerCase()} (about 2 minutes): ${v.action}`, `What you get: ${v.reward}`];
+    await sendEmail(u.email, a.current === 1 ? 'Quick question about your KAST setup?' : `Your next win is waiting (takes 2 mins)`, lines, { label: v.title, url: appUrl(v.to) });
+    await sendSms(u.phone, `KAST: ${first}, you're 2 minutes from "${v.title}". ${appUrl(v.to)} — reply HELP and we'll call you.`);
+    await logEvent(u.id, key, { step: v.key });
+    sent++;
+  }
+  return { sent };
+}
+
+export async function warRoomInvites(today = new Date()) {
+  const m = today.getMonth();
+  if (!(m === 10 || (m === 11 && today.getDate() <= 15))) return { sent: 0 };
+  const key = `war_room_${today.getFullYear()}`;
+  const vips = await all<UserRow>("SELECT u.* FROM users u JOIN entitlements e ON e.user_id = u.id WHERE e.status = 'active' AND e.tier = 'vip' AND e.billing = 'annual'");
+  let sent = 0;
+  for (const u of vips) {
+    if (await sentOnce(u.id, key)) continue;
+    const match = await one<any>("SELECT f.email FROM matches m JOIN users f ON f.id = m.firm_id WHERE m.owner_id = ? AND m.status = 'active' ORDER BY m.created_at DESC LIMIT 1", u.id);
+    await sendEmail(u.email, 'Book your year-end tax-drop war room', [`${u.name.split(' ')[0]}, your 20-minute year-end session is included with Own Your Time.`, 'Before December 31 your CPA can still lock in a final W-2 bonus, Augusta Rule days and retirement contributions. Book it before December 15.'], { label: 'Open My CPA', url: appUrl('/app/cpa') });
+    if (match?.email) await sendEmail(match.email, `Year-end war room — ${u.name}`, [`${u.name} is entitled to a 20-minute year-end planning session (Nov 1 – Dec 15). It's the natural moment to offer Form 1120-S filing.`], { label: 'Open the client', url: appUrl('/firm/leads') });
+    await logEvent(u.id, key);
+    sent++;
+  }
+  return { sent };
+}
+
 export async function runAllJobs() {
   const out: Record<string, unknown> = {};
   for (const [name, job] of [
@@ -99,6 +150,8 @@ export async function runAllJobs() {
     ['matchSla', matchSla],
     ['bankAutoSync', bankAutoSync],
     ['feedbackCycle', feedbackCycle],
+    ['activationRescue', activationRescue],
+    ['warRoomInvites', warRoomInvites],
   ] as const) {
     try {
       out[name] = (await job()) ?? 'ok';

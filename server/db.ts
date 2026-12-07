@@ -195,6 +195,39 @@ CREATE INDEX IF NOT EXISTS idx_events_user ON events(user_id, type, created_at);
 CREATE INDEX IF NOT EXISTS idx_clients_firm ON cpa_clients(firm_id);
 CREATE INDEX IF NOT EXISTS idx_matches_owner ON matches(owner_id);
 CREATE INDEX IF NOT EXISTS idx_matches_firm ON matches(firm_id);
+CREATE TABLE IF NOT EXISTS payments (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL, kind TEXT NOT NULL, item TEXT NOT NULL,
+  billing TEXT, amount REAL NOT NULL, source TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS gift_passes (
+  code TEXT PRIMARY KEY, owner_id TEXT NOT NULL, first_opened_at TEXT,
+  redeemed_by TEXT, redeemed_at TEXT, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ref_clicks (
+  code TEXT NOT NULL, visitor TEXT NOT NULL, created_at TEXT NOT NULL,
+  PRIMARY KEY (code, visitor)
+);
+CREATE TABLE IF NOT EXISTS rollovers (
+  user_id TEXT NOT NULL, from_tier TEXT NOT NULL, started_at TEXT NOT NULL,
+  data TEXT NOT NULL DEFAULT '{}', reward_choice TEXT, reward_status TEXT,
+  PRIMARY KEY (user_id, from_tier)
+);
+CREATE TABLE IF NOT EXISTS credits (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL, amount REAL NOT NULL,
+  reason TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS help_requests (
+  id TEXT PRIMARY KEY, user_id TEXT, email TEXT, page TEXT, step TEXT,
+  message TEXT, status TEXT NOT NULL DEFAULT 'open', created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS precall_forms (
+  user_id TEXT PRIMARY KEY, answers TEXT NOT NULL, file_id TEXT,
+  status TEXT NOT NULL DEFAULT 'submitted', created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS major_moves (
+  id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, firm_id TEXT, question TEXT NOT NULL,
+  amount REAL, answer TEXT, answered_at TEXT, created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS app_state (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -208,6 +241,8 @@ CREATE TABLE IF NOT EXISTS files (
 );
 `;
 
+const MIGRATIONS = ['ALTER TABLE users ADD COLUMN phone TEXT'];
+
 let ready: Promise<void> | null = null;
 /** Creates tables on first use (idempotent). Every query waits for it. */
 export function ensureSchema(): Promise<void> {
@@ -217,6 +252,14 @@ export function ensureSchema(): Promise<void> {
       if (!process.env.TURSO_DATABASE_URL && !process.env.LIBSQL_URL) await client.execute('PRAGMA journal_mode = WAL');
       await client.execute('PRAGMA foreign_keys = ON');
       await client.executeMultiple(SCHEMA);
+      // Additive migrations for tables that existed before these columns.
+      for (const sql of MIGRATIONS) {
+        try {
+          await client.execute(sql);
+        } catch (e: any) {
+          if (!/duplicate column|already exists/i.test(String(e?.message))) throw e;
+        }
+      }
     })().catch((e) => {
       ready = null;
       throw e;
@@ -305,6 +348,7 @@ export interface UserRow {
   referral_code: string;
   referred_by: string | null;
   signup_ip: string | null;
+  phone?: string | null;
   created_at: string;
 }
 

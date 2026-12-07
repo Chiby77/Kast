@@ -14,6 +14,7 @@ import { startCheckout } from '../../lib/checkout';
 import { hasFeature, nextTier, tierById, upgradeDifference, type Tier } from '../../../shared/catalog';
 import { DEFAULT_PLAN, type OwnerPlan } from '../../../shared/defaults';
 import { industryById, US_STATES } from '../../../shared/constants';
+import { STAFF_SOP, STAFF_SOP_TIME } from '../../../shared/playbooks';
 import type { AgentOutput } from '../../../server/agent';
 
 type FirmData = any;
@@ -61,23 +62,46 @@ export default function FirmApp() {
   const e = me?.entitlement;
   const pendingLeads = f?.matches?.filter((m: any) => m.status === 'pending').length ?? 0;
   const nav: NavItem[] = [
-    { to: '/firm', label: 'Overview', icon: LayoutDashboard },
-    { to: '/firm/clients', label: 'Clients', icon: Users },
-    { to: '/firm/agent', label: 'Offer & Bonus Agent', icon: Wand2, locked: !hasFeature(e, 'offerAgent') },
-    { to: '/firm/packages', label: 'CAS packages', icon: Package },
-    { to: '/firm/brand', label: 'Brand Studio', icon: Palette },
-    { to: '/firm/vault', label: 'Client Acquisition Vault', icon: Gift },
-    { to: '/firm/leads', label: 'VIP leads', icon: Inbox, locked: !hasFeature(e, 'leadRouting'), dot: pendingLeads > 0 },
-    { to: '/firm/addons', label: 'Add-ons', icon: PackagePlus },
-    { to: '/firm/settings', label: 'Settings', icon: Cog },
+    { to: '/firm', label: 'Client Command Center', icon: LayoutDashboard, match: ['/firm/clients', '/firm/agent', '/firm/packages', '/firm/scanner'] },
+    { to: '/firm/vault', label: 'Client Acquisition Vault', icon: Gift, match: ['/firm/brand'] },
+    { to: '/firm/leads', label: 'VIP Lead Marketplace', icon: Inbox, locked: !hasFeature(e, 'leadRouting'), dot: pendingLeads > 0 },
+    { to: '/firm/addons', label: 'Firm Add-Ons & Growth', icon: PackagePlus, match: ['/firm/rewards'], dot: f?.rollover?.status === 'earned' && !f.rollover.rewardChoice },
   ];
   const sub = path.replace(/^\/firm\/?/, '').split('/')[0];
+  const groups = [
+    [
+      { key: '', to: '/firm', label: 'Overview' },
+      { key: 'clients', to: '/firm/clients', label: 'Clients' },
+      { key: 'scanner', to: '/firm/scanner', label: 'Back-book scanner', locked: !hasFeature(e, 'scanner') },
+      { key: 'agent', to: '/firm/agent', label: 'Offer & Bonus Agent', locked: !hasFeature(e, 'offerAgent') },
+      { key: 'packages', to: '/firm/packages', label: 'CAS packages' },
+    ],
+    [
+      { key: 'vault', to: '/firm/vault', label: 'Vault' },
+      { key: 'brand', to: '/firm/brand', label: 'Brand Studio' },
+    ],
+    [
+      { key: 'addons', to: '/firm/addons', label: 'Add-ons & growth' },
+      { key: 'rewards', to: '/firm/rewards', label: 'Rewards & rollovers' },
+    ],
+  ];
+  const tabs = groups.find((g) => g.some((t) => t.key === sub)) ?? null;
   let view;
   if (err) view = <Notice tone="bad">{err}</Notice>;
   else if (!f || !f.firm) view = <Spinner label="Loading your firm" />;
-  else view = { '': <Overview />, clients: <Clients />, agent: <Agent />, packages: <Packages />, brand: <Brand />, vault: <Vault />, leads: <Leads />, addons: <Addons />, settings: <FirmSettings /> }[sub] ?? <Overview />;
+  else view = { '': <Overview />, clients: <Clients />, scanner: <Scanner />, agent: <Agent />, packages: <Packages />, brand: <Brand />, vault: <Vault />, leads: <Leads />, addons: <Addons />, rewards: <FirmRewards />, settings: <FirmSettings /> }[sub] ?? <Overview />;
   return (
-    <AppShell nav={nav} home="/firm">
+    <AppShell nav={nav} home="/firm" settings="/firm/settings">
+      {tabs && f?.firm ? (
+        <div className="-mt-2 mb-6 flex gap-1 overflow-x-auto border-b border-line">
+          {tabs.map((t: any) => (
+            <Link key={t.key} to={t.to} className={cx('shrink-0 border-b-2 px-3 py-2.5 text-sm font-medium', sub === t.key ? 'border-ink text-ink' : 'border-transparent text-muted hover:text-ink')}>
+              {t.label}
+              {t.locked ? <Lock className="ml-1 inline size-3" /> : null}
+            </Link>
+          ))}
+        </div>
+      ) : null}
       {f?.firm ? <Ctx.Provider value={{ f, setF, reload }}>{view}</Ctx.Provider> : view}
     </AppShell>
   );
@@ -131,12 +155,9 @@ function Overview() {
           <Button onClick={() => (t.kind === 'upgrade' ? up(t.target) : (window.location.href = '/firm/addons'))}>{t.cta}</Button>
         </Card>
       ))}
-      <Card className="grid grid-cols-2 gap-6 p-6 md:grid-cols-4">
-        <Stat label="Client seats" value={`${f.seats.used}${f.seats.limit === null ? '' : ` / ${f.seats.limit}`}`} sub={f.seats.limit === null ? 'Unlimited' : `${Math.max(0, f.seats.limit - f.seats.used)} left`} />
-        <Stat label="Closed / won" value={f.stats.closedWon} />
-        <Stat label="Reports generated" value={f.stats.reportsGenerated} />
-        <Stat label="Client tax savings found" value={money(f.stats.pipelineValue)} tone="good" sub="the case for your retainers" />
-      </Card>
+      <FirmKpis />
+      <FirmActivationBar />
+      <MajorMovesInbox />
       {f.payouts.owed > 0 || f.payouts.paid > 0 ? (
         <Card className="grid grid-cols-2 gap-6 p-6">
           <Stat label="Marketplace earnings owed to you (80%)" value={money(f.payouts.owed)} tone="good" sub="paid out by KAST each month" />
@@ -693,6 +714,7 @@ function Vault() {
   return (
     <div className="space-y-6">
       <SectionTitle eyebrow="Client Acquisition Vault" title="Everything you need to sell advisory without feeling like a salesperson" />
+      <StaffSop />
       <div className="grid gap-4 md:grid-cols-2">
         {f.bonuses.map((b: any) => (
           <Card key={b.id} className={cx('flex flex-col p-6', !b.unlocked && 'bg-white/60')}>
@@ -707,6 +729,16 @@ function Vault() {
                 <Button size="sm" variant="outline" onClick={() => up(b.minTier)}>
                   🔒 {b.lockReason}
                 </Button>
+              ) : b.id === 'upgrade-campaign' ? (
+                <UpgradeCampaign />
+              ) : b.id === 'white-label' ? (
+                <Button size="sm" to="/firm/brand">Open Brand Studio</Button>
+              ) : b.id === 'staff-sop' ? (
+                <p className="text-sm text-muted">The SOP is at the top of this page.</p>
+              ) : b.id === 'backbook-scanner' ? (
+                <Button size="sm" to="/firm/scanner">Run the scanner</Button>
+              ) : b.id === 'ai-proposals' ? (
+                <Button size="sm" to="/firm/agent">Open the agent</Button>
               ) : b.id === 'vip-leads' ? (
                 <p className="rounded-xl bg-sage p-3 text-sm">{f.firm.priorityCredits} priority lead credit{f.firm.priorityCredits === 1 ? '' : 's'} left — your firm is ranked first for the next matched VIP owners in your states.</p>
               ) : b.url ? (
@@ -714,7 +746,7 @@ function Vault() {
                   Open
                 </Button>
               ) : (
-                <p className="text-sm text-muted">Being finalised — it will appear here automatically.</p>
+                <p className="text-sm text-muted">Built into KAST.</p>
               )}
             </div>
           </Card>
@@ -848,16 +880,17 @@ function Addons() {
   const [busy, setBusy] = useState<string | null>(null);
   return (
     <div className="space-y-6">
-      <SectionTitle eyebrow="Add-ons" title="Grow the firm, not the hours" />
-      {f.addons.map((a: any) => (
+      <SectionTitle eyebrow="Firm Add-Ons & Growth" title="Grow the firm, not the hours" sub={`You have ${f.kpis.leadCredits} VIP lead credit${f.kpis.leadCredits === 1 ? '' : 's'}. Marketplace work pays you 80%; audit defense pays you $500 per client.`} />
+      {f.addons.filter((a: any) => a.phase !== 'later').map((a: any) => (
         <Card key={a.id} className="flex flex-col gap-4 p-6 lg:flex-row lg:items-center lg:justify-between">
           <div className="max-w-2xl">
             <div className="flex items-center gap-2">
               <h3 className="text-xl font-semibold">{a.title}</h3>
-              {a.owned ? <Badge tone="good">Active</Badge> : null}
+              {a.owned ? <Badge tone="good">{a.included ? 'Included' : 'Active'}</Badge> : null}
             </div>
             <p className="mt-1">{a.problem}</p>
             <p className="mt-1 text-sm text-muted">{a.delivery}</p>
+            {a.signupBonus ? <p className="mt-1 text-sm text-emerald">Bonus: {a.signupBonus}</p> : null}
           </div>
           <div className="lg:text-right">
             <p className="num serif text-3xl font-semibold">
@@ -892,6 +925,19 @@ function Addons() {
           </div>
         </Card>
       ))}
+      {f.addons.some((a: any) => a.phase === 'later') ? (
+        <Card className="p-6">
+          <p className="kicker !text-[11px] text-muted">Coming soon</p>
+          <ul className="mt-2 space-y-2 text-sm">
+            {f.addons.filter((a: any) => a.phase === 'later').map((a: any) => (
+              <li key={a.id} className="flex justify-between gap-3">
+                <span>{a.title}</span>
+                <span className="num text-muted">{money(a.price)}{a.cadence === 'month' ? '/mo' : a.cadence === 'year' ? '/yr' : ''}</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
     </div>
   );
 }
@@ -1170,6 +1216,272 @@ function Packages() {
       >
         Save packages
       </Button>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Growth: KPIs, activation, scanner, vault extras, rewards            */
+/* ------------------------------------------------------------------ */
+
+function FirmKpis() {
+  const { f } = useFirm();
+  const k = f.kpis;
+  return (
+    <Card className="grid grid-cols-2 gap-6 p-6 md:grid-cols-4">
+      <Stat label="Client seats" value={`${k.seatsUsed}${k.seatLimit === null ? '' : ` / ${k.seatLimit}`}`} sub={k.seatLimit === null ? 'Unlimited' : `${Math.max(0, k.seatLimit - k.seatsUsed)} left`} />
+      <Stat label="Client tax savings found" value={money(k.savingsFound)} tone="good" sub="the case for your retainers" />
+      <Stat label="AI proposals this month" value={`${k.proposalsThisMonth}${k.proposalLimit === null ? '' : ` / ${k.proposalLimit}`}`} sub={`${k.proposals} all time · ${f.stats.closedWon} won`} />
+      <Stat label="VIP lead credits" value={k.leadCredits} sub={k.leadCredits ? 'priority routing active' : 'buy a lead pack in Growth'} />
+    </Card>
+  );
+}
+
+function FirmActivationBar() {
+  const { f } = useFirm();
+  const a = f.activation;
+  if (!a || a.fully) return null;
+  return (
+    <Card className="p-5">
+      <p className="text-sm font-semibold">First value · {a.visits.filter((v: any) => v.done).length} of 3</p>
+      <div className="mt-3 grid gap-3 sm:grid-cols-3">
+        {a.visits.map((v: any) => (
+          <Link key={v.n} to={v.to} className={cx('rounded-2xl border p-4', v.done ? 'border-emerald/30 bg-sage/50' : a.current === v.n ? 'border-ink ring-1 ring-ink' : 'border-line opacity-60')}>
+            <p className="flex items-center gap-2 text-sm font-semibold">
+              {v.done ? <CheckCircle2 className="size-4 text-emerald" /> : <span className="num grid size-5 place-items-center rounded-full bg-ink text-[11px] text-cream">{v.n}</span>}
+              {v.title}
+            </p>
+            <p className="mt-1 text-xs text-muted">{v.done ? 'Done' : v.action}</p>
+          </Link>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+function MajorMovesInbox() {
+  const { f, reload } = useFirm();
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const open = (f.majorMoves ?? []).filter((m: any) => !m.answer);
+  if (!open.length) return null;
+  return (
+    <Card className="border-gold/40 p-6">
+      <h3 className="text-lg font-semibold">"Major move" questions from your VIP clients</h3>
+      <div className="mt-3 space-y-3">
+        {open.map((m: any) => (
+          <div key={m.id} className="rounded-2xl border border-line p-4">
+            <p className="text-sm">
+              <b>{m.owner_name}</b>: {m.question} {m.amount ? <span className="num text-muted">({money(m.amount)})</span> : null}
+            </p>
+            <div className="mt-2 flex gap-2">
+              <Input placeholder="Your tax-smart answer" value={answers[m.id] ?? ''} onChange={(e) => setAnswers({ ...answers, [m.id]: e.target.value })} />
+              <Button
+                size="sm"
+                disabled={(answers[m.id] ?? '').trim().length < 5}
+                onClick={async () => {
+                  try {
+                    await api.post(`/firm/major-moves/${m.id}/answer`, { answer: answers[m.id] });
+                    toast('Answer sent.');
+                    reload();
+                  } catch (e) {
+                    toast(e instanceof ApiError ? e.message : 'Could not send.', 'bad');
+                  }
+                }}
+              >
+                Send
+              </Button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+function Scanner() {
+  const { me } = useSession();
+  const [d, setD] = useState<{ clients: any[]; totalSavings: number; totalRetainers: number } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const allowed = hasFeature(me?.entitlement, 'scanner');
+  useEffect(() => {
+    if (allowed) api.get<any>('/firm/scanner').then(setD).catch((e) => setErr(e instanceof ApiError ? e.message : 'Could not scan.'));
+  }, [allowed]);
+  if (!allowed) return <FirmLocked what="The back-book scanner" target="signature" body="Ranks every S-Corp client in your book by tax left on the table and the advisory retainer it justifies, so you know who to call first." />;
+  if (err) return <Notice tone="bad">{err}</Notice>;
+  if (!d) return <Spinner label="Scanning your book" />;
+  return (
+    <div className="space-y-6">
+      <SectionTitle eyebrow="Back-book scanner" title="Who to call first" sub="Every real client ranked by tax savings found. Suggested retainer is 25% of savings, between $1,500 and $6,000." />
+      <Card className="grid grid-cols-2 gap-6 p-6">
+        <Stat label="Savings across your book" value={money(d.totalSavings)} tone="good" />
+        <Stat label="Advisory retainers available" value={money(d.totalRetainers)} sub="a year, at the suggested pricing" />
+      </Card>
+      {d.clients.length ? (
+        <Card className="divide-y divide-line">
+          {d.clients.map((c, i) => (
+            <div key={c.id} className="flex flex-wrap items-center gap-4 p-4">
+              <span className="num w-6 text-sm font-bold text-muted">{i + 1}</span>
+              <div className="min-w-40 flex-1">
+                <p className="font-semibold">{c.company}</p>
+                <p className="text-xs text-muted">{c.owner}</p>
+              </div>
+              <Stat label="Savings" value={money(c.savings)} tone="good" />
+              <Stat label="Retainer" value={money(c.retainer)} />
+              <Button size="sm" variant="outline" to={`/firm/clients?open=${c.id}`}>
+                Open
+              </Button>
+            </div>
+          ))}
+        </Card>
+      ) : (
+        <Notice>Import your S-Corp clients from a CSV to scan your book.</Notice>
+      )}
+    </div>
+  );
+}
+
+function StaffSop() {
+  return (
+    <Card className="p-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <Eyebrow>Staff delegation SOP</Eyebrow>
+          <h3 className="mt-1 text-lg font-semibold">Hand comp studies to your bookkeeper</h3>
+        </div>
+        <Badge>{STAFF_SOP_TIME}</Badge>
+      </div>
+      <ol className="mt-4 grid gap-3 md:grid-cols-5">
+        {STAFF_SOP.map((st, i) => (
+          <li key={st.title} className="rounded-2xl bg-sand/60 p-3">
+            <span className="num text-xs font-bold text-gold">Step {i + 1}</span>
+            <p className="mt-1 text-sm font-semibold">{st.title}</p>
+            <p className="mt-1 text-xs leading-relaxed text-muted">{st.body}</p>
+          </li>
+        ))}
+      </ol>
+    </Card>
+  );
+}
+
+function UpgradeCampaign() {
+  const [open, setOpen] = useState(false);
+  const [d, setD] = useState<{ emails: Array<{ day: number; subject: string; body: string }>; script: string; prompts: string[] } | null>(null);
+  const load = async () => {
+    setOpen(true);
+    if (!d) setD(await api.get('/firm/vault/upgrade-campaign').catch(() => null));
+  };
+  const cp = (t: string) => navigator.clipboard?.writeText(t).then(() => toast('Copied.'));
+  return (
+    <>
+      <Button size="sm" onClick={load}>
+        Open the campaign
+      </Button>
+      <Modal open={open} onClose={() => setOpen(false)} title="5-day client upgrade campaign" wide>
+        {!d ? (
+          <Spinner />
+        ) : (
+          <div className="space-y-4">
+            {d.emails.map((m) => (
+              <div key={m.day} className="rounded-2xl border border-line p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-semibold">
+                    Day {m.day}: {m.subject}
+                  </p>
+                  <Button size="sm" variant="quiet" onClick={() => cp(`Subject: ${m.subject}\n\n${m.body}`)} icon={<Copy className="size-3.5" />}>
+                    Copy
+                  </Button>
+                </div>
+                <p className="mt-2 text-[13px] leading-relaxed whitespace-pre-line text-muted">{m.body}</p>
+              </div>
+            ))}
+            <div className="rounded-2xl border border-line p-4">
+              <p className="text-sm font-semibold">Call script</p>
+              <p className="mt-2 text-[13px] leading-relaxed whitespace-pre-line text-muted">{d.script}</p>
+            </div>
+            <div className="rounded-2xl border border-line p-4">
+              <p className="text-sm font-semibold">Content prompts</p>
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-[13px] text-muted">
+                {d.prompts.map((p) => (
+                  <li key={p}>{p}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        )}
+      </Modal>
+    </>
+  );
+}
+
+function FirmRewards() {
+  const { f, reload } = useFirm();
+  const ro = f.rollover;
+  const link = `${window.location.origin}/cpa?ref=${f.referralCode}`;
+  const [url, setUrl] = useState('');
+  return (
+    <div className="space-y-6">
+      <SectionTitle eyebrow="Rewards & rollovers" title={ro ? (ro.status === 'earned' ? 'You earned your upgrade.' : ro.status === 'active' ? `${ro.daysLeft} days left: ${ro.rule.name}` : 'This challenge has closed') : 'Refer peer firms'} sub={ro ? `Hit every step before its deadline and your current plan rolls into ${tierById(ro.rule.to)?.name}.` : 'Rollovers start with annual firm plans.'} />
+      {ro ? (
+        <Card className="space-y-3 p-6">
+          {ro.steps.map((st: any) => (
+            <div key={st.id} className={cx('rounded-2xl border p-4', st.done ? 'border-emerald/30 bg-sage/50' : st.missed ? 'border-rust/40' : 'border-line')}>
+              <div className="flex flex-wrap items-center gap-3">
+                {st.done ? <CheckCircle2 className="size-5 text-emerald" /> : <Clock className="size-5 text-muted" />}
+                <span className="flex-1 font-medium">{st.label}</span>
+                <Badge tone={st.done ? 'good' : st.missed ? 'bad' : 'neutral'}>{st.done ? 'Done' : st.missed ? 'Missed' : `Due ${new Date(st.deadline).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`}</Badge>
+              </div>
+              {!st.done ? <p className="mt-2 pl-8 text-sm text-muted">{st.howTo}{st.progress ? ` · ${st.progress}` : ''}</p> : null}
+              {!st.done && st.id === 'firm-referrals' && ro.status === 'active' ? (
+                <div className="mt-2 flex gap-2 pl-8">
+                  <Input placeholder="Case-study URL (LinkedIn post or video)" value={url} onChange={(e) => setUrl(e.target.value)} />
+                  <Button
+                    size="sm"
+                    onClick={async () => {
+                      try {
+                        await api.post('/rollover/case-study', { url });
+                        toast('Submitted for review.');
+                        reload();
+                      } catch (e) {
+                        toast(e instanceof ApiError ? e.message : 'Could not save.', 'bad');
+                      }
+                    }}
+                  >
+                    Submit
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          ))}
+          {ro.status === 'earned' && !ro.rewardChoice ? (
+            <Button
+              variant="gold"
+              onClick={async () => {
+                try {
+                  await api.post('/rollover/claim', { choice: 'rollover' });
+                  await startCheckout('upgrade', ro.rule.to, 'annual');
+                } catch (e) {
+                  toast(e instanceof ApiError ? e.message : 'Could not claim.', 'bad');
+                }
+              }}
+            >
+              Claim: upgrade for {money(ro.difference)}
+            </Button>
+          ) : null}
+          <p className="text-xs text-muted">No cash refunds. Rewards are a rollover toward the next plan only. Self-referrals and refunded payments don't count.</p>
+        </Card>
+      ) : null}
+      <Card className="flex flex-col gap-3 p-6 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p className="text-sm font-semibold">Your firm referral link</p>
+          <p className="text-xs text-muted">Peer firms who join count toward your rollover.</p>
+        </div>
+        <div className="flex min-w-0 gap-2">
+          <code className="truncate rounded-xl border border-line bg-sand/50 px-3 py-2.5 text-sm">{link}</code>
+          <Button variant="outline" onClick={() => navigator.clipboard?.writeText(link).then(() => toast('Link copied.'))} icon={<Copy className="size-4" />}>
+            Copy
+          </Button>
+        </div>
+      </Card>
     </div>
   );
 }

@@ -8,7 +8,7 @@ import { ADDONS, hasFeature, seatLimit } from '../shared/catalog.js';
 import { INDUSTRIES, US_STATES } from '../shared/constants.js';
 import { DEFAULT_PLAN, sanitizePlan } from '../shared/defaults.js';
 import { parseRosterCsv } from '../shared/csv.js';
-import { DATA_DIR, getFile, putFile, all, getEntitlement, id, json, now, one, run, saveProfile, type UserRow } from './db.js';
+import { DATA_DIR, getFile, putFile, logEvent, all, getEntitlement, id, json, now, one, run, saveProfile, type UserRow } from './db.js';
 import { isAdmin, rateLimit, requireAdmin, requireUser } from './auth.js';
 import { appUrl, sendEmail } from './email.js';
 import { firmSeatsUsed, ownerPlan, ownerWorkspace } from './services.js';
@@ -188,7 +188,9 @@ const MIME: Record<string, string> = { 'application/pdf': 'pdf', 'image/jpeg': '
 
 api2.post('/owner/notices', express.json({ limit: '5mb' }), requireUser, rateLimit(10, 60_000), async (req, res) => {
   const u = req.user!;
-  if (!(await getEntitlement(u.id)).addons.includes('audit-defense')) return bad(res, 'Notice handling is part of the audit defense add-on.', 402);
+  const ent = await getEntitlement(u.id);
+  // VIP members get the IRS Envelope Panic Button (24-hour triage); audit defense adds full representation.
+  if (!ent.addons.includes('audit-defense') && !(ent.status === 'active' && ent.tier === 'vip')) return bad(res, 'The IRS Envelope Panic Button is part of Own Your Time.', 402);
   const m = /^data:([a-z/+.-]+);base64,(.+)$/i.exec(String(req.body?.dataUrl ?? ''));
   if (!m || !MIME[m[1]]) return bad(res, 'Upload a PDF, JPG or PNG.');
   const buf = Buffer.from(m[2], 'base64');
@@ -198,7 +200,7 @@ api2.post('/owner/notices', express.json({ limit: '5mb' }), requireUser, rateLim
   await run('INSERT INTO notices (id, user_id, filename, mime, note, created_at) VALUES (?,?,?,?,?,?)', nid, u.id, str(req.body?.filename, 120) || `notice.${MIME[m[1]]}`, m[1], str(req.body?.note, 1000), now());
   const match = await one<any>("SELECT m.firm_id, f.email FROM matches m JOIN users f ON f.id = m.firm_id WHERE m.owner_id = ? AND m.status = 'active' ORDER BY m.created_at DESC LIMIT 1", u.id);
   const to = match?.email ?? (process.env.ADMIN_EMAILS || '').split(',')[0];
-  if (to) void await sendEmail(to, `IRS notice uploaded — ${u.name}`, [`${u.name} uploaded an IRS notice under their audit defense add-on.`, 'Please review it and contact the client within 24 hours.', str(req.body?.note, 500)].filter(Boolean), { label: 'Open the notice', url: appUrl(match ? '/firm/leads' : '/admin') });
+  if (to) void await sendEmail(to, `IRS notice uploaded — ${u.name}`, [`${u.name} pressed the IRS Envelope Panic Button and uploaded a notice${ent.addons.includes('audit-defense') ? ' (covered by audit defense)' : ''}.`, 'Please review it and send the client a calm action plan within 24 business hours.', str(req.body?.note, 500)].filter(Boolean), { label: 'Open the notice', url: appUrl(match ? '/firm/leads' : '/admin') });
   res.json(await ownerWorkspace(u));
 });
 
@@ -270,6 +272,7 @@ api2.post('/firm/clients/import', requireUser, async (req, res) => {
     await run('INSERT INTO cpa_clients (id, firm_id, data, status, sample, created_at, updated_at) VALUES (?,?,?,?,?,?,?)', id('cli'), u.id, JSON.stringify(data), 'active', 0, now(), now());
   }
   const skipped = parsed.rows.length - toAdd.length;
+  if (toAdd.length) await logEvent(u.id, 'clients_imported', { n: toAdd.length });
   res.json({ added: toAdd.length, skipped, warnings: [...parsed.errors.slice(0, 10), ...(skipped ? [`${skipped} rows skipped — all ${limit} seats are in use. Upgrade to add the rest.`] : [])] });
 });
 

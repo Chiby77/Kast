@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, Loader2, LogOut } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Loader2, LogOut } from 'lucide-react';
 import { Logo } from '../components/brand';
 import { Pricing } from '../components/Pricing';
 import { Button, Card, Eyebrow, Notice } from '../components/ui';
@@ -7,7 +7,9 @@ import { useSession } from '../lib/session';
 import { useRouter } from '../lib/router';
 import { api } from '../lib/api';
 import { nextPathFor } from './Auth';
-import { tierById } from '../../shared/catalog';
+import { addonById, tierById } from '../../shared/catalog';
+import { startCheckout } from '../lib/checkout';
+import { money } from '../components/ui';
 
 export function SlimHeader() {
   const { me, setMe } = useSession();
@@ -62,6 +64,8 @@ export function WelcomePage() {
   const { navigate } = useRouter();
   const [tries, setTries] = useState(0);
   const [tier, setTier] = useState<string | null>(null);
+  const [offer, setOffer] = useState<{ id: string; next: string } | null>(null);
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
     let stop = false;
     const tick = async (n: number) => {
@@ -69,6 +73,24 @@ export function WelcomePage() {
       if (stop) return;
       if (me.entitlement?.status === 'active' && me.entitlement.tier) {
         setTier(me.entitlement.tier);
+        // Post-purchase: one relevant offer, shown once, while buying intent is highest.
+        const offerId = me.user?.role === 'cpa' ? 'white-label-launch' : me.entitlement.tier === 'vip' ? null : 'setup-call';
+        const seen = (() => {
+          try {
+            return localStorage.getItem('kast_post_offer') === me.user?.id;
+          } catch {
+            return false;
+          }
+        })();
+        if (offerId && !seen && !me.entitlement.addons.includes(offerId)) {
+          try {
+            localStorage.setItem('kast_post_offer', me.user!.id);
+          } catch {
+            /* ignore */
+          }
+          setOffer({ id: offerId, next: nextPathFor(me) });
+          return;
+        }
         setTimeout(() => !stop && navigate(nextPathFor(me), true), 1600);
         return;
       }
@@ -85,7 +107,9 @@ export function WelcomePage() {
       <SlimHeader />
       <main className="mx-auto max-w-lg px-5 py-24 text-center">
         <Card className="p-10">
-          {tier ? (
+          {tier && offer ? (
+            <PostPurchaseOffer id={offer.id} tierName={tierById(tier)?.name ?? ''} busy={busy} onYes={async () => { setBusy(true); const ok = await startCheckout('addon', offer.id, 'annual'); if (!ok) setBusy(false); }} onNo={() => navigate(offer.next, true)} />
+          ) : tier ? (
             <>
               <CheckCircle2 className="mx-auto size-12 text-emerald" />
               <h1 className="mt-5 text-3xl font-semibold">You're in — {tierById(tier)?.name}.</h1>
@@ -108,6 +132,28 @@ export function WelcomePage() {
           )}
         </Card>
       </main>
+    </div>
+  );
+}
+
+function PostPurchaseOffer({ id, tierName, busy, onYes, onNo }: { id: string; tierName: string; busy: boolean; onYes: () => void; onNo: () => void }) {
+  const a = addonById(id)!;
+  return (
+    <div className="text-left">
+      <CheckCircle2 className="size-10 text-emerald" />
+      <h1 className="mt-4 text-2xl font-semibold">You're in: {tierName}.</h1>
+      <p className="mt-1 text-sm text-muted">One optional thing before you start.</p>
+      <div className="mt-5 rounded-2xl border border-gold/60 bg-gold/5 p-5">
+        <p className="kicker !text-[11px] text-gold">One-time offer · {money(a.price)}</p>
+        <p className="mt-1 text-lg font-semibold">{a.title}</p>
+        <p className="mt-2 text-sm leading-relaxed text-muted">{a.problem} {a.delivery}</p>
+      </div>
+      <Button className="mt-5 w-full" size="lg" loading={busy} onClick={onYes} icon={<ArrowRight className="size-4" />}>
+        Yes, add it for {money(a.price)}
+      </Button>
+      <button type="button" onClick={onNo} className="mt-3 w-full text-center text-sm text-muted hover:text-ink">
+        No thanks, take me to my workspace
+      </button>
     </div>
   );
 }

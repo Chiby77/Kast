@@ -6,7 +6,11 @@ import {
   bonusUnlocked,
   entitledBonusIds,
   evaluateTriggers,
-  evaluateChallenge,
+  evaluateRollover,
+  bonusValue,
+  tierById,
+  cpaShareOf,
+  addonById,
   hasFeature,
   pdfAllowance,
   seatLimit,
@@ -16,6 +20,8 @@ import {
   type TriggerContext,
 } from '../shared/catalog';
 import { matchFirms, ratingStatus, type FirmCandidate } from '../shared/matching';
+import { prescribe } from '../shared/prescribe';
+import { ownerActivation } from '../shared/activation';
 
 const ent = (tier: any, billing: 'monthly' | 'annual' = 'annual', role: any = undefined): Entitlement => ({
   role: role ?? TIERS.find((t) => t.id === tier)!.role,
@@ -27,14 +33,35 @@ const ent = (tier: any, billing: 'monthly' | 'annual' = 'annual', role: any = un
 });
 
 test('bonus isolation per tier and billing', () => {
-  assert.deepEqual(entitledBonusIds(ent('solo')), ['payroll-video', 'accountable-plan']);
-  assert.deepEqual(entitledBonusIds(ent('steady')), ['payroll-video', 'accountable-plan', 'augusta', 'irs-notice']);
-  assert.deepEqual(entitledBonusIds(ent('steady', 'monthly')), ['payroll-video', 'accountable-plan']);
-  assert.equal(entitledBonusIds(ent('vip')).length, 5);
-  assert.deepEqual(entitledBonusIds(ent('scale')), ['staff-sop', 'pitch-deck']);
-  assert.deepEqual(entitledBonusIds(ent('signature')), ['staff-sop', 'pitch-deck', 'reactivation']);
-  assert.equal(entitledBonusIds(ent('partner')).length, 4);
-  assert.deepEqual(entitledBonusIds(ent('partner', 'monthly')), ['staff-sop', 'pitch-deck']);
+  assert.deepEqual(entitledBonusIds(ent('solo')), ['legal-packet', 'payroll-blueprint']);
+  assert.deepEqual(entitledBonusIds(ent('steady')), ['legal-packet', 'payroll-blueprint', 'augusta']);
+  // Continuity: the $997 legal packet is a day-1 bonus on monthly plans too
+  assert.deepEqual(entitledBonusIds(ent('steady', 'monthly')), ['legal-packet', 'payroll-blueprint']);
+  assert.equal(entitledBonusIds(ent('vip')).length, 6);
+  assert.deepEqual(entitledBonusIds(ent('scale')), ['white-label', 'staff-sop']);
+  assert.deepEqual(entitledBonusIds(ent('signature')), ['white-label', 'staff-sop', 'backbook-scanner', 'ai-proposals']);
+  assert.equal(entitledBonusIds(ent('partner')).length, 6);
+  assert.ok(!entitledBonusIds(ent('partner', 'monthly')).includes('vip-leads'));
+});
+
+test('category-king prices and bonus stacks', () => {
+  assert.deepEqual(TIERS.map((t) => t.annual), [797, 1497, 2497, 2997, 5997, 11997]);
+  assert.deepEqual(TIERS.map((t) => t.monthly), [89, 159, 249, 297, 597, 1197]);
+  assert.equal(bonusValue(tierById('solo')!), 1297);
+  assert.equal(bonusValue(tierById('steady')!), 1647);
+  assert.equal(bonusValue(tierById('vip')!), 3047);
+  assert.equal(bonusValue(tierById('scale')!), 1200);
+  assert.equal(bonusValue(tierById('signature')!), 3450);
+  assert.equal(bonusValue(tierById('partner')!), 6450);
+  // every bonus says what it's worth, why, and how it's used
+  for (const b of BONUSES) assert.ok(b.value > 0 && b.marketPrice && b.howToUse && b.fear, b.id);
+});
+
+test('CPA split: 80/20 on filing, fixed $500 on audit defense', () => {
+  assert.equal(cpaShareOf(addonById('filing')!, 1900), 1520);
+  assert.equal(cpaShareOf(addonById('audit-defense')!, 997), 500);
+  assert.equal(cpaShareOf(addonById('bookkeeping')!, 297), 237.6);
+  assert.equal(cpaShareOf(addonById('solo401k')!, 1497), 0);
 });
 
 test('categories never leak across roles', () => {
@@ -59,11 +86,10 @@ test('quotas and seats', () => {
 });
 
 test('upgrade differences', () => {
-  assert.equal(upgradeDifference('solo', 'steady', 'annual'), 500);
-  assert.equal(upgradeDifference('steady', 'vip', 'annual'), 800);
-  assert.equal(upgradeDifference('scale', 'signature', 'annual'), 2597);
-  assert.equal(upgradeDifference('signature', 'partner', 'annual'), 5000);
-  assert.equal(upgradeDifference('steady', 'vip', 'monthly'), 90);
+  assert.equal(upgradeDifference('solo', 'steady', 'annual'), 700);
+  assert.equal(upgradeDifference('steady', 'vip', 'annual'), 1000);
+  assert.equal(upgradeDifference('scale', 'signature', 'annual'), 3000);
+  assert.equal(upgradeDifference('signature', 'partner', 'annual'), 6000);
 });
 
 const ctx = (over: Partial<TriggerContext>): TriggerContext => ({
@@ -104,14 +130,64 @@ test('triggers fire at the agreed moments only', () => {
   assert.ok(!evaluateTriggers(ctx({ entitlement: ent('partner'), profit: 900_000 })).some((t) => t.kind === 'addon' && t.target === 'solo401k'));
 });
 
-test('challenge only completes with 2 paid referrals inside 60 days', () => {
-  const base = { entitlement: ent('steady'), startedAt: '2026-05-01', onboarded: true, reportGenerated: true, ledgerConnected: true, today: new Date('2026-06-01') };
-  assert.equal(evaluateChallenge({ ...base, paidReferrals: 1 }).complete, false);
-  const done = evaluateChallenge({ ...base, paidReferrals: 2 });
-  assert.equal(done.complete, true);
-  assert.equal(done.upgradeCost, 800);
-  assert.equal(evaluateChallenge({ ...base, paidReferrals: 2, today: new Date('2026-07-15') }).complete, false);
-  assert.equal(evaluateChallenge({ ...base, entitlement: ent('steady', 'monthly'), paidReferrals: 2 }).eligible, false);
+test('60-day challenge: all 4 milestones, on time, no cash refund', () => {
+  const start = '2026-05-01T00:00:00.000Z';
+  const ok = {
+    startedAt: start,
+    today: new Date('2026-06-01'),
+    firstReportAt: '2026-05-02T00:00:00Z',
+    legalPacketAt: '2026-05-03T00:00:00Z',
+    reviewAt: '2026-05-10T00:00:00Z',
+    socialAt: '2026-05-12T00:00:00Z',
+    uniqueClicks: 4,
+    paidOwnerReferralDates: ['2026-05-20T00:00:00Z', '2026-05-21T00:00:00Z', '2026-05-25T00:00:00Z'],
+  };
+  const done = evaluateRollover('steady', ok);
+  assert.equal(done.status, 'earned');
+  assert.equal(done.difference, 1000);
+  assert.equal(done.storeCredit, 1871);
+  assert.deepEqual(done.rule.rewards, ['rollover', 'store-credit']);
+  // only 2 friends → still active
+  assert.equal(evaluateRollover('steady', { ...ok, paidOwnerReferralDates: ok.paidOwnerReferralDates.slice(0, 2) }).status, 'active');
+  // social post without 3 unique clicks doesn't count
+  assert.equal(evaluateRollover('steady', { ...ok, uniqueClicks: 2 }).steps.find((s) => s.id === 'social')!.done, false);
+  // legal packet on day 9 misses milestone 1's 7-day deadline → disqualified
+  assert.equal(evaluateRollover('steady', { ...ok, legalPacketAt: '2026-05-09T00:00:00Z' }).status, 'disqualified');
+  // nothing done by day 61 → expired
+  assert.equal(evaluateRollover('steady', { startedAt: start, today: new Date('2026-07-05') }).status, 'expired');
+});
+
+test('rollover rules for the other tiers', () => {
+  const start = '2026-05-01T00:00:00.000Z';
+  assert.equal(evaluateRollover('solo', { startedAt: start, today: new Date('2026-05-20'), firstReportAt: '2026-05-03T00:00:00Z', paidOwnerReferralDates: ['2026-05-10T00:00:00Z', '2026-05-11T00:00:00Z'] }).status, 'earned');
+  assert.equal(evaluateRollover('scale', { startedAt: start, today: new Date('2026-06-01'), clientReportDates: Array(10).fill('2026-05-05T00:00:00Z'), caseStudyAt: '2026-05-06T00:00:00Z' }).status, 'earned');
+  assert.equal(evaluateRollover('signature', { startedAt: start, today: new Date('2026-06-01'), pledgeAt: '2026-04-01T00:00:00Z', paidFirmReferralDates: ['2026-05-07T00:00:00Z', '2026-05-08T00:00:00Z'] }).status, 'earned');
+  assert.equal(evaluateRollover('signature', { startedAt: start, today: new Date('2026-06-01'), pledgeAt: '2026-04-01T00:00:00Z', paidOwnerReferralDates: ['2026-05-07T00:00:00Z'] }).status, 'active');
+});
+
+test('menu upsell: unsell, prescribe, A or B', () => {
+  const lean = prescribe({ revenue: 120_000, profit: 90_000, annualSavings: 6_000, kids: 0, volatile: false, booksBehind: false, priorIrsNotice: false });
+  assert.equal(lean.tier, 'solo');
+  assert.ok(lean.unsell.some((u) => u.includes('Solo 401(k)')));
+  assert.ok(lean.unsell.some((u) => u.includes('family payroll')));
+  const moving = prescribe({ revenue: 220_000, profit: 160_000, annualSavings: 11_400, kids: 2, volatile: true, booksBehind: false, priorIrsNotice: false });
+  assert.equal(moving.tier, 'steady');
+  assert.deepEqual(moving.addons, ['hire-kids', 'solo401k']);
+  assert.equal(moving.optionB.tier, 'vip');
+  assert.ok(moving.prescription.includes('$11,400'));
+  const messy = prescribe({ revenue: 400_000, profit: 300_000, annualSavings: 20_000, kids: 0, volatile: true, booksBehind: true, priorIrsNotice: false });
+  assert.equal(messy.optionA.tier, 'vip');
+  assert.ok(messy.addons.includes('clean-books'));
+});
+
+test('3-visit activation', () => {
+  const none = { firstReportAt: null, legalPacketAt: null, augustaAt: null, syncAt: null, matchAt: null, payrollDoneAt: null };
+  assert.equal(ownerActivation('steady', none).current, 1);
+  const v1 = ownerActivation('steady', { ...none, firstReportAt: '2026-05-01' });
+  assert.equal(v1.current, 2);
+  assert.ok(v1.nextCoupon?.includes('$997'));
+  assert.equal(ownerActivation('steady', { ...none, firstReportAt: 'a', legalPacketAt: 'b', syncAt: 'c' }).fully, true);
+  assert.equal(ownerActivation('vip', { ...none, firstReportAt: 'a', legalPacketAt: 'b' }).visits[2].key, 'cpa');
 });
 
 test('pledge requires every box, a name and a license', () => {

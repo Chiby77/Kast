@@ -12,7 +12,8 @@ import { Link, useRouter } from '../../lib/router';
 import { useSession } from '../../lib/session';
 import { startCheckout } from '../../lib/checkout';
 import { calculatePaySplit, rebalance, SIX_CANS, solo401k, hireYourKids, marginalRate, type CanId } from '../../../shared/engine';
-import { hasFeature, nextTier, tierById, upgradeDifference, CHALLENGE, type Tier } from '../../../shared/catalog';
+import { hasFeature, nextTier, tierById, upgradeDifference, type Tier } from '../../../shared/catalog';
+import { ActivationBar, AugustaPdfButton, BonusStrip, FirstValueWizard, KidsKitCard, LegalPacketCard, LockedBonusModal, NextStepCard, PayrollBlueprintCard, PrecallForm, UseCreditButton, VipTools } from './growth';
 import type { OwnerPlan } from '../../../shared/defaults';
 import { parseLedgerCsv } from '../../../shared/csv';
 import { SyncCard } from './SyncCard';
@@ -52,17 +53,6 @@ export function HomeView() {
   const { navigate } = useRouter();
   const r = ws.result;
   const e = me?.entitlement;
-  const steps = [
-    { done: ws.activation.calculated, label: 'Confirm your numbers', sub: 'Check revenue, expenses and how your week splits.', to: '/app/plan' },
-    { done: ws.activation.reportDone, label: 'Download your Audit Shield', sub: 'Your dated, documented salary position.', to: '/app/reports' },
-    hasFeature(e, 'cpaMatch')
-      ? { done: ws.activation.thirdDone, label: 'Send your dossier to a matched CPA', sub: 'Your 48-hour kickoff starts the moment you choose.', to: '/app/cpa' }
-      : hasFeature(e, 'ledger')
-        ? { done: ws.activation.thirdDone, label: 'Import your ledger', sub: 'Turns on drift alerts so you don\'t have to check.', to: '/app/quarterly' }
-        : { done: ws.activation.thirdDone, label: 'Open your first playbook', sub: 'The Accountable Plan kit pays you back for home office and phone.', to: '/app/playbooks' },
-  ];
-  const doneCount = steps.filter((s) => s.done).length;
-  const allDone = doneCount === 3;
   const dreamPct = ws.dream.amount > 0 ? Math.min(100, Math.round((r.annualSavings / ws.dream.amount) * 100)) : null;
 
   return (
@@ -100,27 +90,9 @@ export function HomeView() {
         </Card>
       ) : null}
 
-      {!allDone ? (
-        <Card className="p-6">
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-xl font-semibold">Your first five minutes</h2>
-            <span className="num text-sm font-semibold text-muted">{doneCount} of 3</span>
-          </div>
-          <div className="mb-5 h-1.5 overflow-hidden rounded-full bg-sand">
-            <div className="h-full rounded-full bg-emerald transition-all" style={{ width: `${(doneCount / 3) * 100}%` }} />
-          </div>
-          <div className="grid gap-3 md:grid-cols-3">
-            {steps.map((s, i) => (
-              <Link key={i} to={s.to} className={cx('group rounded-2xl border p-4 transition', s.done ? 'border-emerald/30 bg-sage/50' : 'border-line hover:border-ink/30')}>
-                <div className="flex items-center gap-2 text-sm font-semibold">
-                  {s.done ? <CheckCircle2 className="size-5 text-emerald" /> : <Circle className="size-5 text-line" />} {s.label}
-                </div>
-                <p className="mt-1.5 pl-7 text-xs leading-relaxed text-muted">{s.sub}</p>
-              </Link>
-            ))}
-          </div>
-        </Card>
-      ) : null}
+      {!ws.activation.firstValueAt ? <FirstValueWizard /> : null}
+      <ActivationBar />
+      <NextStepCard />
 
       <Triggers ws={ws} />
 
@@ -142,7 +114,10 @@ export function HomeView() {
         </Card>
         <Card className="p-6">
           <div className="mb-5 flex items-center justify-between">
-            <h2 className="text-xl font-semibold">{ws.plan.company}</h2>
+            <div>
+              <p className="kicker !text-[11px] text-emerald">Pay & Freedom Shield</p>
+              <h2 className="text-xl font-semibold">{ws.plan.company}</h2>
+            </div>
             <StatusBadge r={r} />
           </div>
           <div className="grid grid-cols-2 gap-6 md:grid-cols-4">
@@ -156,6 +131,10 @@ export function HomeView() {
           </div>
         </Card>
       </div>
+
+      <VipTools />
+
+      <BonusStrip />
 
       {hasFeature(e, 'sixcans') ? <SixCans /> : <SixCansTeaser savings={r.annualSavings} />}
 
@@ -731,13 +710,24 @@ export function QuarterlyView() {
 export function PlaybooksView() {
   const { ws } = useWS();
   const { me } = useSession();
-  const up = useUpgrade();
   const [augusta, setAugusta] = useState(false);
+  const [locked, setLocked] = useState<WS['bonuses'][number] | null>(null);
   const kids = ws.intake?.kids7to17 ?? 0;
   const claim = () => api.post('/owner/bonus-claimed').catch(() => null);
+  const unlocked = (id: string) => ws.bonuses.find((b) => b.id === id)?.unlocked;
+  const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const action = (b: WS['bonuses'][number]) => {
+    if (b.id === 'legal-packet') return <Button size="sm" onClick={() => jump('legal-packet')}>Generate it below</Button>;
+    if (b.id === 'payroll-blueprint') return <Button size="sm" onClick={() => jump('payroll')}>Open the blueprint</Button>;
+    if (b.id === 'augusta') return <Button size="sm" onClick={() => setAugusta(true)}>Open calculator</Button>;
+    if (b.id === 'filing-voucher') return <p className="rounded-xl bg-sage p-3 text-sm">Applied automatically when you add done-for-you filing: {money(2400)} → {money(1900)}. Activate within 14 days, use by Feb 15.</p>;
+    if (b.id === 'cpa-review' || b.id === 'war-room') return <Button size="sm" variant="outline" to="/app/cpa">{ws.match ? `With ${ws.match.firmName}` : 'Choose your CPA first'}</Button>;
+    if (b.url) return <Button size="sm" variant="outline" onClick={() => (claim(), window.open(b.url!, '_blank', 'noopener'))} icon={<ExternalLink className="size-4" />}>Open</Button>;
+    return <p className="text-sm text-muted">Built into KAST.</p>;
+  };
   return (
     <div className="space-y-6">
-      <SectionTitle eyebrow="Tax-Savings Playbooks" title="The paperwork and shortcuts that make the savings real" sub="Everything in your plan is unlocked below. The rest shows what each upgrade adds." />
+      <SectionTitle eyebrow="Tax-Savings Playbooks" title="The paperwork and shortcuts that make the savings real" sub="Everything in your plan is unlocked below. Tap a locked one to see what it adds." />
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {ws.bonuses.map((b) => (
           <Card key={b.id} className={cx('flex flex-col p-6', !b.unlocked && 'bg-white/60')}>
@@ -747,30 +737,33 @@ export function PlaybooksView() {
             </div>
             <h3 className={cx('mt-4 text-lg leading-snug font-semibold', !b.unlocked && 'text-ink/60')}>{b.title}</h3>
             <p className="mt-2 text-sm leading-relaxed text-muted italic">{b.fear}</p>
+            <p className="mt-2 text-xs leading-relaxed text-muted">{b.howToUse}</p>
             <div className="mt-auto pt-5">
               {!b.unlocked ? (
-                <Button size="sm" variant="outline" onClick={() => up(b.minTier as Tier)}>
+                <Button size="sm" variant="outline" onClick={() => setLocked(b)}>
                   🔒 {b.lockReason}
                 </Button>
-              ) : b.id === 'augusta' ? (
-                <Button size="sm" onClick={() => setAugusta(true)}>
-                  Open calculator
-                </Button>
-              ) : b.id === 'filing-voucher' ? (
-                <p className="rounded-xl bg-sage p-3 text-sm">Applied automatically when you add done-for-you filing: {money(2400)} → {money(1900)}.</p>
-              ) : b.url ? (
-                <Button size="sm" onClick={() => (claim(), window.open(b.url!, '_blank', 'noopener'))} icon={<ExternalLink className="size-4" />}>
-                  {b.format === 'video' ? 'Watch' : 'Open'}
-                </Button>
               ) : (
-                <p className="text-sm text-muted">Being finalised — it will appear here automatically.</p>
+                action(b)
               )}
             </div>
           </Card>
         ))}
       </div>
+      {unlocked('legal-packet') ? <LegalPacketCard /> : null}
+      {unlocked('payroll-blueprint') ? <PayrollBlueprintCard /> : null}
+      {me?.entitlement?.addons.includes('hire-kids') ? (
+        <Card className="p-6">
+          <Eyebrow>Family payroll kit</Eyebrow>
+          <h3 className="mt-1 text-xl font-semibold">Hire your kids, properly documented</h3>
+          <div className="mt-4">
+            <KidsKitCard />
+          </div>
+        </Card>
+      ) : null}
       {kids > 0 && hasFeature(me?.entitlement, 'reports') ? <KidsCard kids={kids} /> : null}
       <AugustaModal open={augusta} onClose={() => setAugusta(false)} />
+      <LockedBonusModal bonus={locked} onClose={() => setLocked(null)} />
     </div>
   );
 }
@@ -830,9 +823,10 @@ function AugustaModal({ open, onClose }: { open: boolean; onClose: () => void })
             <Stat label="Estimated income tax saved" value={money(res.estimatedTaxSaved)} tone="good" />
           </div>
           <div className="mt-5">
-            <div className="mb-2 flex items-center justify-between">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm font-semibold">Board resolution</p>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
+                <AugustaPdfButton days={res.days} rate={rate} />
                 <Button size="sm" variant="outline" onClick={() => (navigator.clipboard.writeText(res.resolution), toast('Copied.'))} icon={<Copy className="size-4" />}>
                   Copy
                 </Button>
@@ -891,7 +885,8 @@ export function AddonsView() {
   const needsVip = hasFeature(me?.entitlement, 'cpaMatch');
   return (
     <div className="space-y-6">
-      <SectionTitle eyebrow="Add-ons" title="When the next problem shows up" sub="Each add-on solves something that tends to appear once your salary is sorted. We'll flag the right one at the right time." />
+      <SectionTitle eyebrow="My CPA & Services" title="When the next problem shows up" sub="Each add-on solves something that tends to appear once your salary is sorted. We'll flag the right one at the right time." />
+      {ws.credit > 0 ? <Notice tone="good">You have {money(ws.credit)} in KAST store credit. Use it on any add-on below.</Notice> : null}
       <div className="space-y-4">
         {ws.addons.map((a) => (
           <Card key={a.id} id={`addon-${a.id}`} className={cx('scroll-mt-24 p-6', triggered.has(a.id) && !a.owned && 'border-gold/50 ring-1 ring-gold/30')}>
@@ -899,7 +894,7 @@ export function AddonsView() {
               <div className="max-w-2xl">
                 <div className="flex flex-wrap items-center gap-2">
                   <h3 className="text-xl font-semibold">{a.title}</h3>
-                  {a.owned ? <Badge tone="good">Active</Badge> : triggered.has(a.id) ? <Badge tone="gold">Recommended now</Badge> : null}
+                  {a.owned ? <Badge tone="good">{a.included ? 'Included in your plan' : 'Active'}</Badge> : triggered.has(a.id) ? <Badge tone="gold">Recommended now</Badge> : null}
                   {a.marketplace ? <Badge>Delivered by your matched CPA</Badge> : null}
                 </div>
                 <p className="mt-2 text-[15px]">{a.problem}</p>
@@ -913,6 +908,7 @@ export function AddonsView() {
                   {money(a.price)}
                   <span className="text-sm font-normal text-muted">{a.cadence === 'month' ? '/mo' : a.cadence === 'year' ? '/yr' : ''}</span>
                 </p>
+                {!a.owned && !(a.marketplace && !needsVip) ? <UseCreditButton id={a.id} price={a.cadence === 'month' ? a.price * 12 : a.price} /> : null}
                 {a.voucherApplied ? <p className="text-xs text-emerald">$500 VIP voucher applied</p> : null}
                 {a.voucherNote ? <p className="mt-1 max-w-[220px] text-xs text-muted lg:ml-auto">{a.voucherNote}</p> : null}
                 {!a.owned && a.marketplace && !needsVip ? (
@@ -926,7 +922,13 @@ export function AddonsView() {
                 ) : null}
               </div>
             </div>
-            {a.owned ? <div className="mt-6 border-t border-line pt-6">{a.id === 'solo401k' ? <Solo401kPanel /> : a.id === 'audit-defense' ? <DefensePanel /> : a.id === 'filing' ? <FilingPanel /> : <BooksPanel />}</div> : null}
+            {a.owned ? (
+              <div className="mt-6 border-t border-line pt-6">
+                {a.id === 'solo401k' ? <Solo401kPanel /> : a.id === 'audit-defense' ? <DefensePanel /> : a.id === 'filing' ? <FilingPanel /> : a.id === 'setup-call' ? <PrecallForm /> : a.id === 'hire-kids' ? <KidsKitCard /> : a.id === 'bookkeeping' || a.id === 'clean-books' ? <BooksPanel /> : (
+                  <p className="text-sm text-muted">Active. {a.delivery}</p>
+                )}
+              </div>
+            ) : null}
           </Card>
         ))}
       </div>
@@ -1085,6 +1087,13 @@ export function CpaView() {
   return (
     <div className="space-y-6">
       <SectionTitle eyebrow="My CPA" title={m ? m.firmName : 'Find your S-Corp CPA'} sub={m ? undefined : 'We look for firms licensed in your state, who know your industry and your tools, with capacity this month and strong member ratings.'} />
+      {hasFeature(me?.entitlement, 'setupCall') ? (
+        <Card className="p-6">
+          <Eyebrow>Included with Own Your Time</Eyebrow>
+          <h3 className="mt-1 mb-4 text-xl font-semibold">Your white-glove payroll & shield setup call</h3>
+          <PrecallForm />
+        </Card>
+      ) : null}
       {!m ? (
         <>
           <Button size="lg" loading={busy === 'search'} onClick={search} icon={<Users className="size-4" />}>
@@ -1204,109 +1213,7 @@ export function CpaView() {
   );
 }
 
-/* ================================================================== */
-/* Win your money back                                                 */
-/* ================================================================== */
-
-export function RewardsView() {
-  const { ws, setWs } = useWS();
-  const { me } = useSession();
-  const c = ws.challenge;
-  const link = `${window.location.origin}/?ref=${c.referralCode}`;
-  const savings = money(ws.result.annualSavings);
-  const scripts = [
-    { icon: MessageCircle, label: 'Text or WhatsApp', body: `Hey — random question, are you still guessing your S-Corp salary vs. draws? I started using KAST and it showed me ${savings} a year I was leaving on the table, plus a documented salary report in about five minutes. Their free checkup takes a minute: ${link}` },
-    { icon: Heart, label: 'Friends & family', body: `I know we were talking about business taxes. I set up my S-Corp pay through KAST and it's keeping me about ${savings} this year. My link gets you $100 off your first year and their Augusta Rule calculator free — wanted you to have it: ${link}` },
-    { icon: Share2, label: 'LinkedIn / social post', body: `A small win for fellow S-Corp owners: most of us either overpay payroll tax or guess our salary and hope. I ran my numbers through KAST — documented split, about ${savings} a year kept, no more guessing. Free checkup here: ${link}` },
-    { icon: Mail, label: 'Email', body: `Subject: The S-Corp salary tool I just used\n\nHi —\n\nThought of you since we both run S-Corps. I set my reasonable-comp salary with KAST. It took about five minutes, gave me a documented Audit Shield, and showed me how to keep about ${savings} more this year. Worth a look before your next payroll run: ${link}` },
-  ];
-  const eligible = c.eligible;
-  return (
-    <div className="space-y-6">
-      <SectionTitle eyebrow="Win your money back" title={eligible ? `${c.daysLeft} days left to win your ${money(c.credit)} back` : 'Introduce friends who\'ll thank you for it'} sub={eligible ? 'Finish three steps inside 60 days. Then take a full refund, or roll every dollar into Own Your Time.' : 'Every owner you introduce gets $100 off their first year and the Augusta Rule calculator free.'} />
-      {!eligible ? (
-        <Notice tone="neutral">
-          The 60-day challenge is part of Steady Cashflow on annual billing{me?.entitlement?.tier === 'steady' && me.entitlement.billing === 'monthly' ? ' — switch to annual in Settings to start it' : ''}. Your referral link still works below.
-        </Notice>
-      ) : (
-        <Card className="p-6">
-          <div className="space-y-3">
-            {c.steps.map((s) => (
-              <div key={s.id} className={cx('flex items-center gap-3 rounded-2xl border p-4', s.done ? 'border-emerald/30 bg-sage/50' : 'border-line')}>
-                {s.done ? <CheckCircle2 className="size-5 text-emerald" /> : <Circle className="size-5 text-line" />}
-                <span className="text-[15px] font-medium">{s.label}</span>
-              </div>
-            ))}
-          </div>
-          {c.complete && !c.rewardChoice ? (
-            <div className="mt-6 grid gap-4 rounded-2xl bg-ink p-6 text-cream md:grid-cols-2">
-              <div>
-                <p className="text-xs font-bold tracking-[0.16em] text-gold uppercase">Reward unlocked</p>
-                <p className="serif mt-2 text-2xl font-semibold">Your {money(c.credit)} is yours to use.</p>
-                <p className="mt-2 text-sm text-cream/70">Put all of it toward a year of Own Your Time and pay {money(c.upgradeCost)} more — or take the refund. Either is fine.</p>
-              </div>
-              <div className="flex flex-col justify-center gap-3">
-                <Button
-                  variant="gold"
-                  onClick={async () => {
-                    setWs(await api.post<WS>('/owner/challenge/claim', { choice: 'upgrade' }));
-                    if (c.rolloverAvailable) await startCheckout('rollover', 'vip');
-                    else toast('Noted — we\'ll send your upgrade link within one business day.');
-                  }}
-                >
-                  Upgrade to Own Your Time for {money(c.upgradeCost)}
-                </Button>
-                <Button
-                  variant="ghost"
-                  className="text-cream hover:bg-white/10"
-                  onClick={async () => {
-                    setWs(await api.post<WS>('/owner/challenge/claim', { choice: 'refund' }));
-                    toast('Refund requested. It lands within 5–10 business days.');
-                  }}
-                >
-                  Refund my {money(c.credit)}
-                </Button>
-              </div>
-            </div>
-          ) : c.rewardChoice ? (
-            <Notice tone="good">{c.rewardChoice === 'refund' ? 'Refund requested — we\'ll confirm by email.' : c.rewardStatus === 'fulfilled' ? 'Done — welcome to Own Your Time.' : 'Upgrade chosen — finish checkout to switch over.'}</Notice>
-          ) : null}
-        </Card>
-      )}
-
-      <Card className="p-6">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p className="text-sm font-semibold">Your personal link</p>
-            <p className="num text-xs text-muted">
-              {c.signedUpReferrals} signed up · {c.paidReferrals} joined
-            </p>
-          </div>
-          <div className="flex min-w-0 gap-2">
-            <code className="truncate rounded-xl border border-line bg-sand/50 px-3 py-2.5 text-sm">{link}</code>
-            <Button variant="outline" onClick={() => (navigator.clipboard.writeText(link), toast('Link copied.'))} icon={<Copy className="size-4" />}>
-              Copy
-            </Button>
-          </div>
-        </div>
-        <div className="mt-6 grid gap-4 md:grid-cols-2">
-          {scripts.map((s) => (
-            <div key={s.label} className="flex flex-col rounded-2xl border border-line p-4">
-              <p className="flex items-center gap-2 text-sm font-semibold">
-                <s.icon className="size-4 text-emerald" /> {s.label}
-              </p>
-              <p className="mt-2 flex-1 text-[13px] leading-relaxed whitespace-pre-line text-muted">{s.body}</p>
-              <Button size="sm" variant="quiet" className="mt-3 self-start" onClick={() => (navigator.clipboard.writeText(s.body), toast('Copied — paste it anywhere.'))} icon={<Copy className="size-3.5" />}>
-                Copy message
-              </Button>
-            </div>
-          ))}
-        </div>
-        <p className="mt-4 text-xs text-muted">A friend counts once their payment clears. Admin-comped and self-referred accounts don't count. {CHALLENGE.referralsNeeded} paid friends complete the challenge.</p>
-      </Card>
-    </div>
-  );
-}
+export { RewardsView } from './growth';
 
 /* ================================================================== */
 /* Settings                                                            */

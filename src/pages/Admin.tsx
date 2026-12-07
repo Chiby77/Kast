@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { BarChart3, Users, Building2, Inbox, MessageSquare, Mail, Gift, CreditCard, Search, Wallet, Sparkles } from 'lucide-react';
+import { BarChart3, Users, Building2, Inbox, MessageSquare, Mail, Gift, CreditCard, Search, Wallet, Sparkles, Radar, PhoneCall, LineChart, MessageCircle, Download } from 'lucide-react';
 import { AppShell, type NavItem } from '../components/AppShell';
-import { Badge, Button, Card, Input, Notice, SectionTitle, Select, Spinner, Stat, money, toast } from '../components/ui';
+import { Badge, Button, Card, Input, Notice, SectionTitle, Select, Spinner, Stat, cx, money, toast } from '../components/ui';
 import { api, ApiError } from '../lib/api';
 import { useRouter } from '../lib/router';
 import { BONUSES, TIERS, ADDONS } from '../../shared/catalog';
@@ -19,7 +19,10 @@ const use = <T,>(url: string) => {
 export default function Admin() {
   const { path } = useRouter();
   const nav: NavItem[] = [
-    { to: '/admin', label: 'Overview', icon: BarChart3 },
+    { to: '/admin', label: 'God mode', icon: BarChart3 },
+    { to: '/admin/radar', label: 'Stuck-user radar', icon: Radar },
+    { to: '/admin/calls', label: 'Calls & help', icon: PhoneCall },
+    { to: '/admin/overview', label: 'Overview', icon: LineChart },
     { to: '/admin/users', label: 'Users & plans', icon: Users },
     { to: '/admin/firms', label: 'CPA firms', icon: Building2 },
     { to: '/admin/crm', label: 'CRM & leads', icon: Inbox },
@@ -31,7 +34,7 @@ export default function Admin() {
     { to: '/admin/billing', label: 'Billing setup', icon: CreditCard },
   ];
   const sub = path.replace(/^\/admin\/?/, '');
-  const view = { '': <Overview />, users: <UsersView />, firms: <Firms />, crm: <Crm />, requests: <Requests />, feedback: <Feedback />, payouts: <Payouts />, bonuses: <BonusLinks />, email: <EmailLog />, billing: <Billing /> }[sub] ?? <Overview />;
+  const view = { '': <GodMode />, radar: <StuckRadar />, calls: <CallsHelp />, overview: <Overview />, users: <UsersView />, firms: <Firms />, crm: <Crm />, requests: <Requests />, feedback: <Feedback />, payouts: <Payouts />, bonuses: <BonusLinks />, email: <EmailLog />, billing: <Billing /> }[sub] ?? <Overview />;
   return (
     <AppShell nav={nav} home="/admin">
       {view}
@@ -366,7 +369,7 @@ function BonusLinks() {
   const [edit, setEdit] = useState<Record<string, string>>({});
   return (
     <div className="space-y-6">
-      <SectionTitle eyebrow="Admin" title="Bonus link manager" sub="Paste a Google Doc, Canva, Loom or Notion link. It appears to entitled users instantly — no code change. Built-in bonuses are handled by the app." />
+      <SectionTitle eyebrow="Admin" title="Bonus link manager" sub="Paste a Google Doc, Canva, Loom or Notion link. It appears to entitled users instantly — no code change. Generators and tools already run inside KAST; a link adds an extra video or doc next to them." />
       <Card className="divide-y divide-line">
         {BONUSES.map((b) => {
           const cur = rows?.find((r) => r.bonus_id === b.id)?.url ?? '';
@@ -376,12 +379,10 @@ function BonusLinks() {
                 <p className="text-sm font-semibold">{b.title}</p>
                 <p className="text-xs text-muted">
                   {b.role === 'owner' ? 'S-Corp' : 'CPA'} · from {b.minTier}
-                  {b.annualOnly ? ' (annual)' : ''}
+                  {b.annualOnly ? ' (annual)' : ''} · {money(b.value)} · {b.deliveredBy === 'cpa' ? 'CPA-delivered' : 'built into KAST, link optional'}
                 </p>
               </div>
-              {b.inApp ? (
-                <Badge tone="good">Built into the app</Badge>
-              ) : (
+              {(
                 <div className="flex flex-1 gap-2">
                   <Input placeholder="https://…" value={edit[b.id] ?? cur} onChange={(e) => setEdit({ ...edit, [b.id]: e.target.value })} />
                   <Button
@@ -525,6 +526,330 @@ function Payouts() {
             ))}
           </tbody>
         </table>
+      </Card>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* God mode                                                            */
+/* ------------------------------------------------------------------ */
+
+const ago = (iso: string) => {
+  const h = Math.round((Date.now() - new Date(iso).getTime()) / 3_600_000);
+  return h < 48 ? `${h}h ago` : `${Math.round(h / 24)}d ago`;
+};
+
+function Bars({ rows, keys, colors, fmt = (n: number) => String(n), height = 160 }: { rows: Array<Record<string, any>>; keys: string[]; colors: string[]; fmt?: (n: number) => string; height?: number }) {
+  const max = Math.max(1, ...rows.map((r) => keys.reduce((s, k) => s + (Number(r[k]) || 0), 0)));
+  return (
+    <div>
+      <div className="flex items-end gap-1.5" style={{ height }}>
+        {rows.map((r, i) => {
+          const total = keys.reduce((s, k) => s + (Number(r[k]) || 0), 0);
+          return (
+            <div key={i} className="group relative flex h-full flex-1 flex-col justify-end" title={`${r.label}: ${fmt(total)}`}>
+              {keys.map((k, j) => (
+                <div key={k} style={{ height: `${((Number(r[k]) || 0) / max) * 100}%`, background: colors[j] }} className={cx('w-full', j === keys.length - 1 && 'rounded-t-[3px]')} />
+              ))}
+            </div>
+          );
+        })}
+      </div>
+      <div className="mt-1.5 flex gap-1.5">
+        {rows.map((r, i) => (
+          <span key={i} className="num flex-1 truncate text-center text-[10px] text-muted">
+            {r.label}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Legend({ items }: { items: Array<[string, string]> }) {
+  return (
+    <div className="mt-3 flex flex-wrap gap-4 text-xs text-muted">
+      {items.map(([c, l]) => (
+        <span key={l} className="flex items-center gap-1.5">
+          <span className="size-2.5 rounded-sm" style={{ background: c }} /> {l}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function Funnel({ steps }: { steps: Array<{ step: string; n: number }> }) {
+  const top = Math.max(1, steps[0]?.n ?? 1, ...steps.map((s) => s.n));
+  return (
+    <div className="space-y-2.5">
+      {steps.map((s, i) => {
+        const prev = i ? steps[i - 1].n : null;
+        const drop = prev ? Math.round(((prev - s.n) / prev) * 100) : null;
+        return (
+          <div key={s.step}>
+            <div className="flex justify-between text-xs">
+              <span>{s.step}</span>
+              <span className="num">
+                <b>{s.n}</b>
+                {drop !== null && drop > 0 ? <span className="ml-2 text-rust">−{drop}%</span> : null}
+              </span>
+            </div>
+            <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-sand">
+              <div className="h-full rounded-full bg-emerald" style={{ width: `${(s.n / top) * 100}%` }} />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function GodMode() {
+  const [d] = use<any>('/admin/analytics');
+  if (!d) return <Spinner label="Crunching the numbers" />;
+  const k = d.kpis;
+  const cash = d.cash.map((c: any) => ({ ...c, label: c.month.slice(5) }));
+  return (
+    <div className="space-y-6">
+      <SectionTitle eyebrow="Admin" title="God mode" sub="Cash, activation and where people get stuck. Every number comes from real payments and events." />
+      <Card className="grid grid-cols-2 gap-6 p-6 md:grid-cols-4">
+        <Stat label="Cash collected (all time)" value={money(k.totalCash)} tone="good" sub={`${money(k.cash30)} in the last 30 days`} />
+        <Stat label="KAST net after CPA shares" value={money(k.kastNet)} />
+        <Stat label="Paid owners · firms" value={`${k.paidOwners} · ${k.paidFirms}`} sub={`${k.annualPrepayPct}% prepaid annual`} />
+        <Stat label="First value in 24h" value={`${k.firstValue24hPct}%`} sub={`${k.fullyActivatedPct}% fully activated · ${k.stuck} stuck`} tone={k.firstValue24hPct >= 60 ? 'good' : 'warn'} />
+      </Card>
+      <Card className="p-6">
+        <h3 className="mb-4 font-semibold">Cash by month</h3>
+        {k.totalCash === 0 ? <p className="mb-3 text-sm text-muted">No payments recorded yet. Bars fill in as Whop payments arrive.</p> : null}
+        <Bars rows={cash} keys={['owner', 'cpa']} colors={['#2E6F56', '#D99B26']} fmt={(n) => money(n)} />
+        <Legend items={[['#2E6F56', 'Owners'], ['#D99B26', 'CPA firms']]} />
+      </Card>
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card className="p-6">
+          <h3 className="mb-4 font-semibold">Owner funnel · where they drop</h3>
+          <Funnel steps={d.funnel} />
+        </Card>
+        <Card className="p-6">
+          <h3 className="mb-4 font-semibold">CPA firm funnel</h3>
+          <Funnel steps={d.firmFunnel} />
+        </Card>
+      </div>
+      <Card className="p-6">
+        <h3 className="mb-4 font-semibold">Weekly activation (paid cohorts)</h3>
+        <Bars rows={d.weeks.map((w: any) => ({ label: w.week.slice(5), a: w.activated, f: Math.max(0, w.firstValue24h - w.activated), s: Math.max(0, w.signups - Math.max(w.firstValue24h, w.activated)) }))} keys={['a', 'f', 's']} colors={['#122620', '#2E6F56', '#E8E2D4']} height={120} />
+        <Legend items={[['#122620', 'Fully activated'], ['#2E6F56', 'First value in 24h'], ['#E8E2D4', 'Not yet']]} />
+      </Card>
+      <div className="grid gap-6 lg:grid-cols-3">
+        <Card className="p-6">
+          <h3 className="mb-3 font-semibold">Upgrades</h3>
+          {d.upgrades.length ? d.upgrades.map((u: any) => <Row key={u.path} l={u.path} r={u.n} />) : <p className="text-sm text-muted">No upgrades yet.</p>}
+        </Card>
+        <Card className="p-6">
+          <h3 className="mb-3 font-semibold">Challenges & rollovers</h3>
+          <Row l="Started" r={d.rollovers.started} />
+          <Row l="Chose rollover" r={d.rollovers.chosenRollover} />
+          <Row l="Chose store credit" r={d.rollovers.chosenCredit} />
+        </Card>
+        <Card className="p-6">
+          <h3 className="mb-3 font-semibold">Add-on revenue</h3>
+          {d.addonRevenue.length ? d.addonRevenue.map((a: any) => <Row key={a.id} l={`${a.title} ×${a.n}`} r={money(a.revenue)} />) : <p className="text-sm text-muted">No add-on sales yet.</p>}
+        </Card>
+      </div>
+      <Card className="p-6">
+        <h3 className="mb-3 font-semibold">Best clients</h3>
+        {d.best.length ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-left text-xs text-muted">
+                <tr>
+                  <th className="py-2">Owner</th>
+                  <th>Plan</th>
+                  <th className="text-right">Savings</th>
+                  <th className="text-right">Hours to first value</th>
+                  <th className="text-right">Paid referrals</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {d.best.map((b: any) => (
+                  <tr key={b.id} className="border-t border-line">
+                    <td className="py-2">
+                      <b>{b.name}</b>
+                      <span className="block text-xs text-muted">{b.email}</span>
+                    </td>
+                    <td>{b.tier}</td>
+                    <td className="num text-right">{money(b.savings)}</td>
+                    <td className="num text-right">{b.hoursToFirstValue ?? '—'}</td>
+                    <td className="num text-right">{b.referrals}</td>
+                    <td className="text-right">{b.whatsapp ? <a href={b.whatsapp} target="_blank" rel="noreferrer" className="text-emerald"><MessageCircle className="inline size-4" /></a> : null}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="text-sm text-muted">No paying owners yet.</p>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+function Row({ l, r }: { l: string; r: any }) {
+  return (
+    <div className="flex justify-between gap-3 border-t border-line py-2 text-sm">
+      <span>{l}</span>
+      <b className="num">{r}</b>
+    </div>
+  );
+}
+
+function StuckRadar() {
+  const [d, load] = use<any>('/admin/analytics');
+  const [busy, setBusy] = useState<string | null>(null);
+  if (!d) return <Spinner />;
+  const rescue = async (id: string, channel: 'email' | 'sms') => {
+    setBusy(id + channel);
+    try {
+      const r = await api.post<{ sms: boolean }>(`/admin/rescue/${id}`, { channel });
+      toast(channel === 'sms' && !r.sms ? 'Email sent. SMS isn\'t configured (add Twilio keys), so it was logged instead.' : 'Rescue sent.');
+      load();
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : 'Failed', 'bad');
+    }
+    setBusy(null);
+  };
+  return (
+    <div className="space-y-6">
+      <SectionTitle eyebrow="Admin" title="Stuck-user radar" sub="Paid users who haven't hit First Value in 24 hours, stalled 48+ hours between visits, or canceled. Automatic rescues also run on day 1, 3 and 7." />
+      {d.stuck.length ? (
+        <Card className="divide-y divide-line">
+          {d.stuck.map((x: any) => (
+            <div key={x.id} className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center">
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold">
+                  {x.name} <span className="text-xs font-normal text-muted">· {x.tier}</span>
+                </p>
+                <p className="text-xs text-muted">
+                  {x.email}
+                  {x.phone ? ` · ${x.phone}` : ''}
+                </p>
+                <p className="mt-1 text-sm text-rust">
+                  {x.step} · since {ago(x.since)}
+                  {x.lastRescue ? <span className="text-muted"> · last rescue {ago(x.lastRescue)}</span> : null}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="outline" loading={busy === x.id + 'email'} onClick={() => rescue(x.id, 'email')}>
+                  Rescue email
+                </Button>
+                <Button size="sm" variant="outline" loading={busy === x.id + 'sms'} disabled={!x.phone} onClick={() => rescue(x.id, 'sms')}>
+                  Email + SMS
+                </Button>
+                {x.whatsapp ? (
+                  <Button size="sm" onClick={() => window.open(x.whatsapp, '_blank', 'noopener')} icon={<MessageCircle className="size-4" />}>
+                    WhatsApp
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          ))}
+        </Card>
+      ) : (
+        <Notice tone="good">Nobody is stuck right now.</Notice>
+      )}
+    </div>
+  );
+}
+
+function CallsHelp() {
+  const [d, load] = use<any>('/admin/analytics');
+  if (!d) return <Spinner />;
+  return (
+    <div className="space-y-6">
+      <SectionTitle eyebrow="Admin" title="Setup calls & help requests" sub="Each pre-call form produces a call-prep PDF, emailed to the admin address and linked here." />
+      <Card className="divide-y divide-line">
+        <h3 className="p-4 font-semibold">Setup calls</h3>
+        {d.calls.length ? (
+          d.calls.map((c: any) => (
+            <div key={c.userId} className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center">
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold">{c.name}</p>
+                <p className="text-xs text-muted">
+                  {c.email}
+                  {c.phone ? ` · ${c.phone}` : ''} · submitted {ago(c.createdAt)}
+                </p>
+                <p className="mt-1 text-sm text-muted">Goal: {c.answers?.goal || '—'}</p>
+              </div>
+              <Select
+                value={c.status}
+                onChange={async (e) => {
+                  await api.post(`/admin/calls/${c.userId}`, { status: e.target.value });
+                  load();
+                }}
+                className="w-36"
+              >
+                <option value="submitted">Submitted</option>
+                <option value="booked">Booked</option>
+                <option value="done">Done</option>
+              </Select>
+              <div className="flex gap-2">
+                {c.fileId ? (
+                  <Button size="sm" variant="outline" onClick={() => (window.location.href = `/api/docs/${encodeURIComponent(c.fileId)}`)} icon={<Download className="size-4" />}>
+                    Call-prep PDF
+                  </Button>
+                ) : null}
+                {c.whatsapp ? (
+                  <Button size="sm" onClick={() => window.open(c.whatsapp, '_blank', 'noopener')} icon={<MessageCircle className="size-4" />}>
+                    WhatsApp
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          ))
+        ) : (
+          <p className="p-4 text-sm text-muted">No setup calls yet.</p>
+        )}
+      </Card>
+      <Card className="divide-y divide-line">
+        <h3 className="p-4 font-semibold">"Stuck? Help" requests</h3>
+        {d.help.length ? (
+          d.help.map((h: any) => (
+            <div key={h.id} className="flex flex-col gap-3 p-4 lg:flex-row lg:items-start">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm">
+                  <b>{h.name ?? h.email ?? 'Visitor'}</b> <span className="text-xs text-muted">on {h.page || '—'} · {ago(h.createdAt)}</span>
+                </p>
+                <p className="mt-1 text-sm text-muted">{h.message}</p>
+              </div>
+              <div className="flex gap-2">
+                {h.whatsapp ? (
+                  <Button size="sm" variant="outline" onClick={() => window.open(h.whatsapp, '_blank', 'noopener')} icon={<MessageCircle className="size-4" />}>
+                    WhatsApp
+                  </Button>
+                ) : null}
+                {h.email ? (
+                  <Button size="sm" variant="outline" onClick={() => (window.location.href = `mailto:${h.email}`)}>
+                    Email
+                  </Button>
+                ) : null}
+                <Button
+                  size="sm"
+                  variant={h.status === 'open' ? 'primary' : 'quiet'}
+                  onClick={async () => {
+                    await api.post(`/admin/help/${h.id}`, { status: h.status === 'open' ? 'closed' : 'open' });
+                    load();
+                  }}
+                >
+                  {h.status === 'open' ? 'Mark solved' : 'Reopen'}
+                </Button>
+              </div>
+            </div>
+          ))
+        ) : (
+          <p className="p-4 text-sm text-muted">No help requests.</p>
+        )}
       </Card>
     </div>
   );

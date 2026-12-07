@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { api } from './api';
+import { identify } from './analytics';
 import type { Entitlement } from '../../shared/catalog';
 
 export interface Me {
@@ -28,19 +29,23 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     const m = await api.get<Me>('/me').catch(() => ({ user: null }) as Me);
     setMe(m);
+    identify(m.user, m.entitlement?.tier);
     return m;
   }, []);
   useEffect(() => {
     refresh();
     api.get<AppConfig>('/config').then(setConfig).catch(() => setConfig({ billingConfigured: false, plans: {} }));
-    const ref = new URLSearchParams(window.location.search).get('ref');
-    if (ref) {
-      try {
-        localStorage.setItem('kast_ref', ref);
-      } catch {
-        /* storage unavailable */
-      }
+    const q = new URLSearchParams(window.location.search);
+    const ref = q.get('ref');
+    const pass = q.get('pass');
+    try {
+      if (ref) localStorage.setItem('kast_ref', ref);
+      if (pass) localStorage.setItem('kast_pass', pass);
+    } catch {
+      /* storage unavailable */
     }
+    // Count the click once per visitor; opening a gift pass starts its 48-hour clock.
+    if (pass || ref) api.post('/ref/click', { code: pass || ref }).catch(() => {});
   }, [refresh]);
   return <Ctx.Provider value={{ me, config, refresh, setMe }}>{children}</Ctx.Provider>;
 }
@@ -50,6 +55,14 @@ export const useSession = () => useContext(Ctx);
 export function storedRef(): string | null {
   try {
     return localStorage.getItem('kast_ref');
+  } catch {
+    return null;
+  }
+}
+
+export function storedPass(): string | null {
+  try {
+    return localStorage.getItem('kast_pass');
   } catch {
     return null;
   }

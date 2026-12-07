@@ -93,11 +93,14 @@ const StateSelect = ({ value, onChange }: { value: string; onChange: (v: string)
   </Select>
 );
 
+const PHONE_OK = (p: string) => /^\+?[\d\s().-]{7,}$/.test(p.trim());
+
 export function OwnerOnboarding() {
   const { me, refresh } = useSession();
   const { navigate } = useRouter();
   const checkup = loadCheckup<any>();
   const [company, setCompany] = useState('');
+  const [phone, setPhone] = useState('');
   const [d, setD] = useState<OwnerIntake>({
     entityStatus: 'active',
     registrationState: checkup?.state ?? 'TX',
@@ -112,6 +115,7 @@ export function OwnerOnboarding() {
     spouseInBusiness: false,
     spouseHasW2: false,
     kids7to17: 0,
+    entities: 1,
     bottleneck: BOTTLENECKS[3],
     priorIrsNotice: false,
     zeroSalaryBefore: false,
@@ -242,6 +246,28 @@ export function OwnerOnboarding() {
       ),
     },
     {
+      title: 'Where should we text you?',
+      why: 'We text your Audit Shield link and only the alerts that cost you money if missed: a salary drift or an estimated-tax deadline. No marketing texts.',
+      valid: PHONE_OK(phone),
+      body: (
+        <div className="space-y-5">
+          <Field label="Mobile number (WhatsApp is fine)">
+            <Input type="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+1 555 123 4567" />
+          </Field>
+          <div>
+            <p className="mb-2 text-sm font-semibold">How many business entities do you run?</p>
+            <div className="flex flex-wrap gap-2">
+              {[1, 2, 3].map((n) => (
+                <Chip key={n} selected={(d.entities ?? 1) === n} onClick={() => set('entities', n)}>
+                  {n === 3 ? '3 or more' : n}
+                </Chip>
+              ))}
+            </div>
+          </div>
+        </div>
+      ),
+    },
+    {
       title: 'Any children aged 7 to 17?',
       why: 'Kids who do real, age-appropriate work for the business can be paid a fair wage. In an S-Corp that wage still carries payroll tax, so we\'ll show you the honest net benefit.',
       body: (
@@ -301,7 +327,7 @@ export function OwnerOnboarding() {
       finishLabel="Build my dashboard"
       onFinish={async () => {
         try {
-          await api.post('/onboarding/owner', { intake: d, company, plan: checkup ?? undefined });
+          await api.post('/onboarding/owner', { intake: d, company, phone, plan: checkup ?? undefined });
           await refresh();
           navigate('/app', true);
         } catch (e) {
@@ -329,6 +355,7 @@ export function CpaOnboarding() {
     pledge: Object.fromEntries(PLEDGE_ITEMS.map((p) => [p.id, false])) as Record<PledgeKey, boolean>,
     signatureName: '',
   });
+  const [phone, setPhone] = useState('');
   const set = <K extends keyof CpaIntake>(k: K, v: CpaIntake[K]) => setD({ ...d, [k]: v });
   const toggle = (k: 'licensedStates' | 'niches' | 'techStack', v: string) => set(k, d[k].includes(v) ? d[k].filter((x) => x !== v) : [...d[k], v]);
   const allPledged = PLEDGE_ITEMS.every((p) => d.pledge[p.id]);
@@ -337,11 +364,14 @@ export function CpaOnboarding() {
     {
       title: 'Tell us about your firm.',
       why: 'Your license number goes on every report you countersign. We check it before your Verified badge goes live — unlicensed preparers aren\'t admitted to the marketplace.',
-      valid: d.firmName.trim().length > 1 && d.licenseNumber.trim().length > 2,
+      valid: d.firmName.trim().length > 1 && d.licenseNumber.trim().length > 2 && PHONE_OK(phone),
       body: (
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Firm name" className="sm:col-span-2">
             <Input value={d.firmName} onChange={(e) => set('firmName', e.target.value)} />
+          </Field>
+          <Field label="Mobile number for new-lead alerts" hint="VIP leads go to the first firm that responds." className="sm:col-span-2">
+            <Input type="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+1 555 123 4567" />
           </Field>
           <Field label="Credential">
             <Select value={d.credential} onChange={(e) => set('credential', e.target.value as 'CPA' | 'EA')}>
@@ -446,7 +476,7 @@ export function CpaOnboarding() {
       finishLabel={allPledged && d.signatureName.trim().length > 2 ? 'Sign & open my firm workspace' : 'Open my firm workspace'}
       onFinish={async () => {
         try {
-          const r = await api.post<{ pledgeSigned: boolean }>('/onboarding/cpa', { intake: d });
+          const r = await api.post<{ pledgeSigned: boolean }>('/onboarding/cpa', { intake: d, phone });
           await refresh();
           toast(r.pledgeSigned ? 'Pledge signed. We\'ll verify your license shortly.' : 'Saved. You can sign the pledge any time in Settings.');
           navigate('/firm', true);

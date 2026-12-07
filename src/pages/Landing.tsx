@@ -6,11 +6,12 @@ import { PlanInputs, ResultCard, RoleSliders, usePaySplit } from '../components/
 import { Pricing } from '../components/Pricing';
 import { Button, Card, Eyebrow, Input, MoneyInput, Slider, cx, money, toast } from '../components/ui';
 import { DEFAULT_PLAN, type OwnerPlan } from '../../shared/defaults';
-import { CHALLENGE, tierById } from '../../shared/catalog';
+import { GIFT_PASS, STORE_CREDIT_PCT, tierById, totalValue } from '../../shared/catalog';
+import { prescribe } from '../../shared/prescribe';
 import { api, ApiError } from '../lib/api';
 import { Link, useRouter } from '../lib/router';
 import { saveCheckup, loadCheckup } from '../lib/checkout';
-import { useSession, storedRef } from '../lib/session';
+import { useSession, storedPass } from '../lib/session';
 
 const GOALS = [
   { id: 'family', label: 'Evenings and weekends back with my family', icon: Clock },
@@ -88,11 +89,7 @@ export default function Landing() {
 
   return (
     <SitePage>
-      {storedRef() && !me?.user ? (
-        <div className="bg-gold-soft/80 px-5 py-2.5 text-center text-[13px] text-ink">
-          <Gift className="mr-1.5 inline size-4 text-gold" />A friend sent you a guest pass: <b>${CHALLENGE.friendDiscount} off</b> Steady Cashflow (annual) and the <b>Augusta Rule calculator free</b>. It's valid for 7 days after you create your account.
-        </div>
-      ) : null}
+      {!me?.user ? <PassBanner /> : null}
 
       {/* ---------------- Hero ---------------- */}
       <section className="relative overflow-hidden">
@@ -348,6 +345,7 @@ export default function Landing() {
               ) : null}
             </div>
           </div>
+          <Prescribe revenue={plan.revenue} profit={profit} savings={r.annualSavings} />
         </div>
       </section>
 
@@ -407,8 +405,8 @@ export default function Landing() {
       {/* ---------------- Choose your path ---------------- */}
       <section className="mx-auto max-w-7xl px-5 pb-4 lg:px-8">
         <div className="grid gap-5 md:grid-cols-2">
-          <PathCard tag="S-Corp owner" title="KAST for owners" body="The salary you can stop second-guessing, the paperwork that backs it, and someone watching the numbers while you're at dinner." price={tierById('solo')!.annual} anchor={tierById('solo')!.valueAnchor} bullets={['Pay split with reasons attached', 'Audit Shield report every quarter', 'Drift alerts and quarterly pacing']} to="/#plans" />
-          <PathCard tag="CPA firm" title="KAST for CPAs" body="Stop giving reasonable-comp advice away at tax time. Turn it into the advisory work your clients already wish you offered." price={tierById('scale')!.annual} anchor={tierById('scale')!.valueAnchor} bullets={['Comp study in eight minutes', 'Proposals written from client data', 'White-label everything']} to="/cpa" dark />
+          <PathCard tag="S-Corp owner" title="KAST for owners" body="The salary you can stop second-guessing, the paperwork that backs it, and someone watching the numbers while you're at dinner." price={tierById('solo')!.annual} anchor={totalValue(tierById('solo')!)} bullets={['Pay split with reasons attached', 'Audit Shield report every quarter', 'Drift alerts and quarterly pacing']} to="/#plans" />
+          <PathCard tag="CPA firm" title="KAST for CPAs" body="Stop giving reasonable-comp advice away at tax time. Turn it into the advisory work your clients already wish you offered." price={tierById('scale')!.annual} anchor={totalValue(tierById('scale')!)} bullets={['Comp study in eight minutes', 'Proposals written from client data', 'White-label everything']} to="/cpa" dark />
         </div>
       </section>
 
@@ -428,35 +426,8 @@ export default function Landing() {
         </div>
       </section>
 
-      {/* ---------------- Win your money back ---------------- */}
-      <section id="money-back" className="scroll-mt-20 border-y border-line bg-white py-20">
-        <div className="mx-auto grid max-w-7xl items-center gap-10 px-5 lg:grid-cols-2 lg:px-8">
-          <div>
-            <Eyebrow>The Win Your Money Back guarantee</Eyebrow>
-            <h2 className="mt-3 text-4xl leading-tight font-semibold">Use it properly for 60 days and the first year can cost you nothing.</h2>
-            <p className="mt-4 text-[17px] leading-relaxed text-muted">
-              On Steady Cashflow (annual), finish three steps inside 60 days. Then you choose: the full {money(tierById('steady')!.annual)} back, or roll every dollar into Own Your Time and pay just {money(tierById('vip')!.annual - tierById('steady')!.annual)} more for a year with your own CPA.
-            </p>
-            <p className="mt-4 text-[15px] leading-relaxed text-muted">The friends you bring get {money(CHALLENGE.friendDiscount)} off their first year and the Augusta Rule calculator free. It feels like passing on a good accountant's number, not asking for a favour.</p>
-          </div>
-          <Card className="p-7">
-            {[
-              ['Get your win', 'Finish setup and download your first Audit Shield.'],
-              ['Lock in your split', 'Connect your books or import a CSV so drift alerts can watch it.'],
-              ['Pass it on', `Introduce ${CHALLENGE.referralsNeeded} S-Corp owners who join KAST.`],
-            ].map(([t, b], i) => (
-              <div key={t} className="flex gap-4 border-b border-line py-4 first:pt-0 last:border-0 last:pb-0">
-                <span className="num grid size-9 shrink-0 place-items-center rounded-full bg-ink text-sm font-bold text-cream">{i + 1}</span>
-                <div>
-                  <p className="font-semibold">{t}</p>
-                  <p className="text-sm text-muted">{b}</p>
-                </div>
-              </div>
-            ))}
-            <p className="mt-5 rounded-xl bg-sand/70 p-3 text-xs leading-relaxed text-muted">Referrals count once your friend's payment clears. Self-referrals don't count. Full rules in the Terms.</p>
-          </Card>
-        </div>
-      </section>
+      {/* ---------------- 60-day challenge ---------------- */}
+      <ChallengeSection />
 
       {/* ---------------- FAQ ---------------- */}
       <section className="py-20">
@@ -464,6 +435,7 @@ export default function Landing() {
           <Eyebrow className="text-center">Straight answers</Eyebrow>
           <h2 className="mt-3 mb-8 text-center text-4xl font-semibold">The questions owners ask before they trust us.</h2>
           {[
+            ['Can I get a cash refund?', 'No. The 60-Day Challenge pays out as a rollover toward Own Your Time or as store credit worth 125% of what you paid, never as cash. That keeps the reward for people who actually use KAST.'],
             ['Is this tax advice?', 'No. KAST is planning software that applies published IRS limits and wage data to the numbers you give it. On Own Your Time, a licensed CPA reviews and signs off. For anything unusual, talk to your CPA.'],
             ['Will this stop me being audited?', 'Nothing honest can promise that. What KAST gives you is a reasonable, documented position: the file you want to be able to hand over if anyone ever asks.'],
             ['Where does the salary number come from?', 'Your time split across delivery, growth and admin, priced at Bureau of Labor Statistics median wages for those roles, adjusted for your state, and capped at what your profit can actually support.'],
@@ -632,7 +604,7 @@ function PathCard({ tag, title, body, price, anchor, bullets, to, dark }: { tag:
           {money(price)}
           <span className="text-sm font-normal"> /year</span>
         </p>
-        <p className={cx('num text-xs line-through', dark ? 'text-cream/50' : 'text-muted')}>{money(anchor)} value</p>
+        <p className={cx('num text-xs line-through', dark ? 'text-cream/50' : 'text-muted')}>{money(anchor)} total value with bonuses</p>
         <ul className="mt-4 space-y-1.5 text-sm">
           {bullets.map((b) => (
             <li key={b} className="flex items-center gap-2">
@@ -695,5 +667,176 @@ function EmailMe({ plan, result }: { plan: OwnerPlan; result: Record<string, unk
         Send
       </Button>
     </form>
+  );
+}
+
+function useCountdown(iso: string | null) {
+  const [nowMs, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!iso) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [iso]);
+  if (!iso) return null;
+  const left = Math.max(0, new Date(iso).getTime() - nowMs);
+  const h = Math.floor(left / 3_600_000);
+  const m = Math.floor((left % 3_600_000) / 60_000);
+  const sec = Math.floor((left % 60_000) / 1000);
+  return { left, label: `${h}h ${String(m).padStart(2, '0')}m ${String(sec).padStart(2, '0')}s` };
+}
+
+function PassBanner() {
+  const code = storedPass();
+  const [pass, setPass] = useState<{ from: string; state: string; expiresAt: string | null } | null>(null);
+  useEffect(() => {
+    if (code) api.get<{ from: string; state: string; expiresAt: string | null }>(`/pass/${encodeURIComponent(code)}`).then(setPass).catch(() => setPass(null));
+  }, [code]);
+  const cd = useCountdown(pass?.state === 'ticking' ? pass.expiresAt : null);
+  if (!pass) return null;
+  if (pass.state === 'expired' || pass.state === 'redeemed' || (cd && cd.left === 0))
+    return <div className="bg-sand px-5 py-2.5 text-center text-[13px] text-muted">This VIP & Family Gift Pass has expired. Standard pricing applies.</div>;
+  return (
+    <div className="bg-gold-soft/80 px-5 py-2.5 text-center text-[13px] text-ink">
+      <Gift className="mr-1.5 inline size-4 text-gold" />
+      {pass.from} sent you a VIP & Family Gift Pass: <b>{money(GIFT_PASS.discount)} off</b> Steady Cashflow (annual) plus the <b>{money(GIFT_PASS.bonusValue)} Augusta Rule kit free</b>.{' '}
+      {cd ? (
+        <span className="num ml-1 rounded-full bg-ink px-2 py-0.5 text-[12px] font-semibold text-cream">
+          <Clock className="mr-1 inline size-3" />
+          {cd.label} left
+        </span>
+      ) : null}{' '}
+      <Link to="/signup?role=owner&plan=steady" className="ml-1 font-semibold underline underline-offset-2">
+        Claim it
+      </Link>
+    </div>
+  );
+}
+
+function YesNo({ label, value, onChange }: { label: string; value: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <div className="flex items-center justify-between gap-3 border-b border-line py-2.5 last:border-0">
+      <span className="text-sm">{label}</span>
+      <div className="flex gap-1.5">
+        {[true, false].map((v) => (
+          <button key={String(v)} type="button" onClick={() => onChange(v)} className={cx('rounded-full border px-3 py-1 text-xs font-semibold', value === v ? 'border-ink bg-ink text-cream' : 'border-line bg-white text-muted')}>
+            {v ? 'Yes' : 'No'}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Menu upsell: unsell what they don't need, prescribe what they do, then A or B. */
+function Prescribe({ revenue, profit, savings }: { revenue: number; profit: number; savings: number }) {
+  const { me } = useSession();
+  const { navigate } = useRouter();
+  const [volatile, setVolatile] = useState(false);
+  const [kids, setKids] = useState(0);
+  const [booksBehind, setBooks] = useState(false);
+  const [notice, setNotice] = useState(false);
+  const [shown, setShown] = useState(false);
+  const rx = prescribe({ revenue, profit, annualSavings: Math.max(0, savings), kids, volatile, booksBehind, priorIrsNotice: notice });
+  const pick = (tier: string) => navigate(me?.user ? '/plans' : `/signup?role=owner&plan=${tier}&billing=annual`);
+  return (
+    <Card className="mt-8 grid gap-8 p-6 sm:p-8 lg:grid-cols-[1fr_1.3fr]">
+      <div>
+        <Eyebrow>Your prescription</Eyebrow>
+        <h3 className="mt-2 text-2xl font-semibold">Four quick questions, then we tell you what you DON'T need.</h3>
+        <div className="mt-4">
+          <YesNo label="Does revenue swing more than 15% between quarters?" value={volatile} onChange={setVolatile} />
+          <div className="flex items-center justify-between gap-3 border-b border-line py-2.5">
+            <span className="text-sm">Children aged 7–17?</span>
+            <div className="flex gap-1.5">
+              {[0, 1, 2, 3].map((n) => (
+                <button key={n} type="button" onClick={() => setKids(n)} className={cx('num rounded-full border px-3 py-1 text-xs font-semibold', kids === n ? 'border-ink bg-ink text-cream' : 'border-line bg-white text-muted')}>
+                  {n === 3 ? '3+' : n}
+                </button>
+              ))}
+            </div>
+          </div>
+          <YesNo label="Are your books more than a month behind?" value={booksBehind} onChange={setBooks} />
+          <YesNo label="Ever received an IRS letter?" value={notice} onChange={setNotice} />
+        </div>
+        {!shown ? (
+          <Button className="mt-5 w-full" onClick={() => setShown(true)} icon={<ArrowRight className="size-4" />}>
+            Show my prescription
+          </Button>
+        ) : null}
+      </div>
+      {shown ? (
+        <div className="min-w-0">
+          <ul className="space-y-2">
+            {rx.unsell.map((u) => (
+              <li key={u} className="flex gap-2 text-sm leading-relaxed text-muted">
+                <span className="mt-0.5 font-bold text-rust">✕</span> {u}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-4 rounded-xl border-l-2 border-emerald bg-sage/50 p-4 text-[15px] leading-relaxed">{rx.prescription}</p>
+          <p className="mt-5 text-sm font-semibold">Which would you prefer?</p>
+          <div className="mt-2 grid gap-3 sm:grid-cols-2">
+            {[rx.optionA, rx.optionB].map((o, i) => (
+              <button key={o.label} type="button" onClick={() => pick(o.tier)} className={cx('rounded-2xl border p-4 text-left transition hover:-translate-y-0.5', i === 0 ? 'border-ink bg-ink text-cream' : 'border-line bg-white')}>
+                <p className={cx('kicker !text-[11px]', i === 0 ? 'text-gold' : 'text-emerald')}>Option {i === 0 ? 'A' : 'B'} · {o.label}</p>
+                <p className="mt-1.5 text-sm leading-relaxed">{o.line}</p>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div className="grid place-items-center rounded-2xl border border-dashed border-line p-8 text-center text-sm text-muted">Answer honestly. We'd rather sell you less and keep you for years.</div>
+      )}
+    </Card>
+  );
+}
+
+function ChallengeSection() {
+  const steady = tierById('steady')!;
+  const vip = tierById('vip')!;
+  const steps: Array<[string, string, string]> = [
+    ['Day 7', 'Get your win', 'Download your first Audit Shield and generate your $997 Corporate Veil & Accountable Plan packet.'],
+    ['Day 21', 'Tell the story', 'Leave an honest review (we give you the prompt) and share your public link.'],
+    ['Day 30', 'Show your result', 'Post your result on LinkedIn, Facebook or Instagram with your link. 3 unique visitors must click it.'],
+    ['Day 60', 'Pass it on', `Send your 3 VIP & Family Gift Passes. 3 friends join (they get ${money(GIFT_PASS.discount)} off + the ${money(GIFT_PASS.bonusValue)} Augusta kit free).`],
+  ];
+  return (
+    <section id="challenge" className="scroll-mt-20 border-y border-line bg-white py-20">
+      <div className="mx-auto grid max-w-7xl items-start gap-10 px-5 lg:grid-cols-2 lg:px-8">
+        <div>
+          <Eyebrow>The 60-Day Challenge</Eyebrow>
+          <h2 className="mt-3 text-4xl leading-tight font-semibold">Use it properly for 60 days and your first year becomes your VIP upgrade.</h2>
+          <p className="mt-4 text-[17px] leading-relaxed text-muted">On {steady.name} (annual), hit four milestones inside 60 days. Then pick your reward:</p>
+          <div className="mt-5 grid gap-3 sm:grid-cols-2">
+            <Card className="p-5">
+              <p className="kicker !text-[11px] text-emerald">Reward A · Rollover</p>
+              <p className="mt-1 text-lg font-semibold">Your {money(steady.annual)} moves to {vip.name}</p>
+              <p className="mt-1 text-sm text-muted">Pay just {money(vip.annual - steady.annual)} for a full year with your own CPA.</p>
+            </Card>
+            <Card className="p-5">
+              <p className="kicker !text-[11px] text-gold">Reward B · Store credit</p>
+              <p className="mt-1 text-lg font-semibold">{money(Math.round(steady.annual * STORE_CREDIT_PCT))} in KAST credit</p>
+              <p className="mt-1 text-sm text-muted">{Math.round(STORE_CREDIT_PCT * 100)}% of what you paid, for add-ons like the Solo 401(k) or bookkeeping.</p>
+            </Card>
+          </div>
+          <p className="mt-5 rounded-xl bg-sand/70 p-4 text-xs leading-relaxed text-muted">
+            <b className="text-ink">No cash refunds.</b> Rewards are paid as a rollover or store credit only. Miss any milestone deadline and the challenge ends for that year. Friends must be new, paying customers (not you, your household, or a business you own); self-referrals, duplicate accounts, and refunded or charged-back payments disqualify the challenge. Full rules in the Terms.
+          </p>
+        </div>
+        <Card className="p-7">
+          {steps.map(([d, t, b], i) => (
+            <div key={t} className="flex gap-4 border-b border-line py-4 first:pt-0 last:border-0 last:pb-0">
+              <span className="num grid size-9 shrink-0 place-items-center rounded-full bg-ink text-sm font-bold text-cream">{i + 1}</span>
+              <div>
+                <p className="font-semibold">
+                  {t} <span className="kicker ml-1 !text-[10px] text-gold">by {d}</span>
+                </p>
+                <p className="text-sm text-muted">{b}</p>
+              </div>
+            </div>
+          ))}
+        </Card>
+      </div>
+    </section>
   );
 }

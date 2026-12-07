@@ -48,10 +48,10 @@ export function billingChecklist() {
   const rows: Array<{ env: string; label: string; set: boolean }> = [];
   for (const t of TIERS) for (const b of ['annual', 'monthly'] as Billing[]) rows.push({ env: planEnvName('tier', t.id, b), label: `${t.name} (${b})`, set: !!planId(planEnvName('tier', t.id, b)) });
   const ups: Array<[string, string]> = [['solo', 'steady'], ['steady', 'vip'], ['scale', 'signature'], ['signature', 'partner']];
-  for (const [f, t] of ups) rows.push({ env: planEnvName('upgrade', t, 'annual', f), label: `Upgrade ${f} → ${t} (annual difference)`, set: !!planId(planEnvName('upgrade', t, 'annual', f)) });
-  rows.push({ env: 'WHOP_PLAN_ROLLOVER_VIP', label: 'Win Your Money Back rollover ($800)', set: !!planId('WHOP_PLAN_ROLLOVER_VIP') });
-  rows.push({ env: 'WHOP_PLAN_GUEST_STEADY', label: 'Referred friend Steady annual ($1,097)', set: !!planId('WHOP_PLAN_GUEST_STEADY') });
-  for (const a of ADDONS) rows.push({ env: planEnvName('addon', a.id), label: `Add-on: ${a.title}`, set: !!planId(planEnvName('addon', a.id)) });
+  for (const [f, t] of ups) rows.push({ env: planEnvName('upgrade', t, 'annual', f), label: `Earned rollover ${f} → ${t} (annual difference only)`, set: !!planId(planEnvName('upgrade', t, 'annual', f)) });
+  rows.push({ env: 'WHOP_PLAN_ROLLOVER_VIP', label: 'Earned VIP upgrade: Steady → Own Your Time ($1,000)', set: !!planId('WHOP_PLAN_ROLLOVER_VIP') });
+  rows.push({ env: 'WHOP_PLAN_GUEST_STEADY', label: 'Gift pass: Steady Cashflow annual, $100 off ($1,397)', set: !!planId('WHOP_PLAN_GUEST_STEADY') });
+  for (const a of ADDONS.filter((x) => x.phase === 'now')) rows.push({ env: planEnvName('addon', a.id), label: `Add-on: ${a.title}`, set: !!planId(planEnvName('addon', a.id)) });
   rows.push({ env: 'WHOP_PLAN_ADDON_FILING_VIP', label: 'Add-on: Form 1120-S with $500 VIP voucher ($1,900)', set: !!planId('WHOP_PLAN_ADDON_FILING_VIP') });
   return { apiKey: !!process.env.WHOP_API_KEY, companyId: !!process.env.WHOP_COMPANY_ID, webhookSecret: !!process.env.WHOP_WEBHOOK_SECRET, environment: whopEnv(), plans: rows };
 }

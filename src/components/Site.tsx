@@ -10,7 +10,7 @@ const NAV = [
   { to: '/#shield', label: 'Pay & Freedom Shield' },
   { to: '/#how', label: 'How it works' },
   { to: '/#plans', label: 'Plans' },
-  { to: '/#money-back', label: 'Guarantee' },
+  { to: '/#challenge', label: '60-Day Challenge' },
   { to: '/cpa', label: 'For CPAs' },
 ];
 
@@ -105,7 +105,7 @@ export function SiteFooter() {
           <Logo light />
           <p className="max-w-xs text-sm leading-relaxed text-cream/60">The salary a CPA would sign, the reasons written down, and your evenings handed back to the people they were always for.</p>
         </div>
-        <FooterCol title="Owners" links={[['/#shield', 'Free checkup'], ['/#plans', 'Plans'], ['/#money-back', 'Win your money back'], ['/login', 'Sign in']]} />
+        <FooterCol title="Owners" links={[['/#shield', 'Free checkup'], ['/#plans', 'Plans'], ['/#challenge', '60-Day Challenge'], ['/login', 'Sign in']]} />
         <FooterCol title="CPA firms" links={[['/cpa', 'KAST for CPAs'], ['/signup?role=cpa', 'Create a firm account'], ['/cpa#partner', 'Partner marketplace']]} />
         <FooterCol title="Trust" links={[['/legal/methodology', 'Methodology'], ['/legal/privacy', 'Privacy'], ['/legal/terms', 'Terms'], ['/verify', 'Verify a report']]} />
       </div>

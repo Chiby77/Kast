@@ -5,7 +5,7 @@ import { Button, Card, Field, Input, cx, toast } from '../components/ui';
 import { HeroScene } from './Landing';
 import { api, ApiError } from '../lib/api';
 import { Link, useRouter } from '../lib/router';
-import { storedRef, useSession, type Me } from '../lib/session';
+import { storedPass, storedRef, useSession, type Me } from '../lib/session';
 import { startCheckout } from '../lib/checkout';
 import type { Billing } from '../../shared/catalog';
 
@@ -33,7 +33,7 @@ export default function Auth({ mode }: { mode: 'login' | 'signup' }) {
     setBusy(true);
     setError(null);
     try {
-      const me = await api.post<Me>(mode === 'login' ? '/auth/login' : '/auth/signup', { ...form, role, ref: storedRef() });
+      const me = await api.post<Me>(mode === 'login' ? '/auth/login' : '/auth/signup', { ...form, role, ref: storedRef(), pass: storedPass() });
       setMe(me);
       const plan = q.get('plan');
       if (mode === 'signup' && plan) {

@@ -4,11 +4,11 @@ import crypto from 'node:crypto';
 import {
   ADDONS,
   BONUSES,
-  CHALLENGE,
   bonusLockReason,
   bonusUnlocked,
-  evaluateChallenge,
   evaluateTriggers,
+  addonIncluded,
+  hasFeature,
   isActive,
   pdfAllowance,
   seatLimit,
@@ -22,6 +22,7 @@ import { ratingStatus, type FirmCandidate } from '../shared/matching.js';
 import { DATA_DIR, putFile, getFile, all, countEvents, getEntitlement, getProfile, id, json, now, one, run, type UserRow } from './db.js';
 import { renderReport, dataFingerprint, type ReportBrand } from './pdf.js';
 import { planEnvName, planId, billingConfigured } from './whop.js';
+import { creditBalance, ensureGiftPasses, ownerActivationFor, rolloverFor, safeToSpend } from './growth.js';
 
 export const yearStart = (d = new Date()) => `${d.getFullYear()}-01-01T00:00:00.000Z`;
 
@@ -44,7 +45,7 @@ export async function bonusView(e: Entitlement, role: 'owner' | 'cpa') {
   const links = Object.fromEntries((await all<{ bonus_id: string; url: string }>('SELECT bonus_id, url FROM bonus_links')).map((r) => [r.bonus_id, r.url]));
   return BONUSES.filter((b) => b.role === role).map((b) => {
     const unlocked = bonusUnlocked(e, b);
-    return { ...b, unlocked, lockReason: bonusLockReason(e, b), url: unlocked && !b.inApp ? links[b.id] ?? null : null };
+    return { ...b, unlocked, lockReason: bonusLockReason(e, b), url: unlocked ? links[b.id] ?? null : null };
   });
 }
 
@@ -80,10 +81,11 @@ export async function addonView(e: Entitlement, userId: string, role: 'owner' | 
     const voucherApplied = a.id === 'filing' && !!voucher?.eligible;
     return {
       ...a,
-      owned: e.addons.includes(a.id),
+      owned: e.addons.includes(a.id) || addonIncluded(a, e.tier),
+      included: addonIncluded(a, e.tier),
       requested: requests.find((r) => r.addon_id === a.id)?.status ?? null,
       purchasable: billingConfigured() && !!planId(voucherApplied ? 'WHOP_PLAN_ADDON_FILING_VIP' : planEnvName('addon', a.id)),
-      price: voucherApplied ? a.price - 500 : a.price,
+      price: voucherApplied ? a.vipPrice ?? a.price - 500 : a.price,
       voucherApplied,
       voucherNote: a.id === 'filing' ? voucher?.reason ?? null : null,
     };
@@ -151,26 +153,20 @@ export async function ownerWorkspace(user: UserRow) {
     closedWon: 0,
     reportsGenerated: reports.length,
     daysActive: monthsActive * 30,
+    kids: intake?.kids7to17 ?? 0,
+    entities: intake?.entities ?? 1,
   });
 
-  const ch = await one<any>('SELECT * FROM challenge WHERE user_id = ?', user.id);
-  const paidReferrals = (await one<{ n: number }>("SELECT COUNT(*) AS n FROM referrals WHERE referrer_id = ? AND status = 'paid'", user.id))?.n ?? 0;
+  const rollover = await rolloverFor(user);
+  const activation = await ownerActivationFor(user);
+  const passes = isActive(e) ? await ensureGiftPasses(user) : [];
+  const precall = await one<any>('SELECT created_at, status FROM precall_forms WHERE user_id = ?', user.id);
+  const majorMoves = hasFeature(e, 'majorMove') ? await all<any>('SELECT id, question, amount, answer, answered_at, created_at FROM major_moves WHERE owner_id = ? ORDER BY created_at DESC', user.id) : [];
+  const docs = Object.fromEntries((await all<{ type: string; t: string }>("SELECT type, MAX(created_at) AS t FROM events WHERE user_id = ? AND type IN ('legal_packet','augusta_pdf','kids_kit','payroll_done') GROUP BY type", user.id)).map((r) => [r.type, r.t]));
   const challenge = {
-    ...evaluateChallenge({
-      entitlement: e,
-      startedAt: ch?.started_at ?? null,
-      onboarded: !!profile.onboardedAt,
-      reportGenerated: reports.length > 0,
-      ledgerConnected: !!ledger,
-      paidReferrals,
-      today: new Date(),
-    }),
-    started: !!ch,
-    rewardChoice: ch?.reward_choice ?? null,
-    rewardStatus: ch?.reward_status ?? null,
     referralCode: user.referral_code,
     signedUpReferrals: (await one<{ n: number }>('SELECT COUNT(*) AS n FROM referrals WHERE referrer_id = ?', user.id))?.n ?? 0,
-    paidReferrals,
+    paidReferrals: (await one<{ n: number }>("SELECT COUNT(*) AS n FROM referrals WHERE referrer_id = ? AND status = 'paid'", user.id))?.n ?? 0,
     rolloverAvailable: billingConfigured() && !!planId('WHOP_PLAN_ROLLOVER_VIP'),
   };
 
@@ -201,11 +197,16 @@ export async function ownerWorkspace(user: UserRow) {
           rated: !!await one('SELECT 1 FROM ratings WHERE match_id = ?', match.id),
         }
       : null,
-    activation: {
-      calculated: !!ws.plan,
-      reportDone: reports.length > 0,
-      thirdDone: !!ledger || !!ws.bonusClaimed || !!match,
-    },
+    activation,
+    rollover,
+    passes,
+    credit: await creditBalance(user.id),
+    docs,
+    precall: precall ? { createdAt: precall.created_at, status: precall.status } : null,
+    majorMoves,
+    majorMovesLeft: hasFeature(e, 'majorMove') ? Math.max(0, 2 - majorMoves.filter((m) => !e.startedAt || m.created_at >= e.startedAt).length) : 0,
+    safeToSpend: hasFeature(e, 'safeToSpend') ? safeToSpend({ distributions: result.distributions, ytdDistributions: Number(ledger?.ytdDistributions ?? 0), estimatedRemaining: quarterly.estimatedRemaining }) : null,
+    phone: user.phone ?? null,
     dream: { goal: intake?.dreamGoal ?? '', amount: Number(intake?.dreamAmount ?? 0) },
     services: Object.fromEntries((await all<any>('SELECT addon_id, stage, last_close, note, updated_at FROM services WHERE user_id = ?', user.id)).map((r) => [r.addon_id, { stage: r.stage, lastClose: r.last_close, note: r.note, updatedAt: r.updated_at }])) as Record<string, { stage: number; lastClose: string | null; note: string | null; updatedAt: string }>,
     notices: await all<{ id: string; filename: string; status: string; created_at: string }>('SELECT id, filename, status, created_at FROM notices WHERE user_id = ? ORDER BY created_at DESC', user.id),
@@ -300,12 +301,6 @@ export async function canAddSeat(e: Entitlement, firmId: string) {
   const limit = seatLimit(e);
   const used = await firmSeatsUsed(firmId);
   return { ok: limit === null || used < limit, used, limit };
-}
-
-export async function startChallengeIfEligible(userId: string) {
-  const e = await getEntitlement(userId);
-  if (isActive(e) && e.tier === CHALLENGE.eligibleTier && e.billing === 'annual' && !await one('SELECT 1 FROM challenge WHERE user_id = ?', userId))
-    await run('INSERT INTO challenge (user_id, started_at) VALUES (?,?)', userId, now());
 }
 
 export { tierById, id };

@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react';
-import { LogOut, Menu, X, type LucideIcon } from 'lucide-react';
+import { Lock, LogOut, Menu, Settings as Cog, X, type LucideIcon } from 'lucide-react';
+import { HelpButton } from './HelpButton';
 import { Logo } from './brand';
-import { Badge, cx } from './ui';
+import { Badge, cx, toast } from './ui';
 import { Link, useRouter } from '../lib/router';
 import { useSession } from '../lib/session';
 import { api } from '../lib/api';
@@ -13,14 +14,18 @@ export interface NavItem {
   icon: LucideIcon;
   locked?: boolean;
   dot?: boolean;
+  /** Extra paths that also highlight this item. */
+  match?: string[];
+  /** Dimmed until the user reaches first value; clicking explains why. */
+  dimmed?: string;
 }
 
-export function AppShell({ nav, children, home }: { nav: NavItem[]; children: ReactNode; home: string }) {
+export function AppShell({ nav, children, home, settings }: { nav: NavItem[]; children: ReactNode; home: string; settings?: string }) {
   const { me, setMe } = useSession();
   const { path, navigate } = useRouter();
   const [open, setOpen] = useState(false);
   const tier = tierById(me?.entitlement?.status === 'active' ? me.entitlement.tier : null);
-  const active = (to: string) => (to === home ? path === home : path.startsWith(to));
+  const isActive = (n: NavItem) => (n.match ?? []).some((m) => (m === home ? path === home : path.startsWith(m))) || (n.to === home ? path === home : path.startsWith(n.to));
   const signOut = async () => {
     await api.post('/auth/logout');
     setMe({ user: null });
@@ -31,14 +36,18 @@ export function AppShell({ nav, children, home }: { nav: NavItem[]; children: Re
       {nav.map((n) => (
         <Link
           key={n.to}
-          to={n.to}
-          onClick={() => setOpen(false)}
-          className={cx('flex items-center gap-3 rounded-xl px-3 py-2.5 text-[14px] font-medium transition', active(n.to) ? 'bg-ink text-cream' : 'text-ink/75 hover:bg-sand hover:text-ink')}
+          to={n.dimmed ? home : n.to}
+          onClick={() => {
+            setOpen(false);
+            if (n.dimmed) toast(n.dimmed);
+          }}
+          title={n.dimmed}
+          className={cx('flex items-center gap-3 rounded-xl px-3 py-2.5 text-[14px] font-medium transition', isActive(n) ? 'bg-ink text-cream' : 'text-ink/75 hover:bg-sand hover:text-ink', n.dimmed && 'opacity-40')}
         >
-          <n.icon className={cx('size-[18px]', active(n.to) ? 'text-gold' : 'text-muted')} />
+          <n.icon className={cx('size-[18px]', isActive(n) ? 'text-gold' : 'text-muted')} />
           <span className="flex-1">{n.label}</span>
           {n.dot ? <span className="size-2 rounded-full bg-gold" /> : null}
-          {n.locked ? <span className="text-[10px] font-bold tracking-wide text-muted uppercase">Upgrade</span> : null}
+          {n.dimmed ? <Lock className="size-3.5" /> : n.locked ? <span className="text-[10px] font-bold tracking-wide text-muted uppercase">Upgrade</span> : null}
         </Link>
       ))}
     </nav>
@@ -50,6 +59,11 @@ export function AppShell({ nav, children, home }: { nav: NavItem[]; children: Re
         <p className="truncate text-xs text-muted">{me?.user?.email}</p>
         <div className="mt-2">{tier ? <Badge tone="good">{tier.name}</Badge> : <Badge>No plan</Badge>}</div>
       </div>
+      {settings ? (
+        <Link to={settings} onClick={() => setOpen(false)} className={cx('flex items-center gap-2 px-1 text-sm hover:text-ink', path.startsWith(settings) ? 'font-semibold text-ink' : 'text-muted')}>
+          <Cog className="size-4" /> Settings
+        </Link>
+      ) : null}
       {me?.isAdmin ? (
         <Link to="/admin" className="block px-1 text-xs font-semibold text-emerald hover:underline">
           Admin →
@@ -84,6 +98,7 @@ export function AppShell({ nav, children, home }: { nav: NavItem[]; children: Re
       <main className="min-w-0 px-4 py-8 sm:px-8 lg:px-12 lg:py-10">
         <div className="mx-auto max-w-6xl">{children}</div>
       </main>
+      <HelpButton />
     </div>
   );
 }
