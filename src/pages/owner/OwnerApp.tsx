@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { ShieldCheck, Gift, UserCheck, Trophy, Lock } from 'lucide-react';
+import { ShieldCheck, Gift, UserCheck, Trophy, Lock, PackagePlus, Clock } from 'lucide-react';
+import { MemberBadge, TrialView } from './services';
 import { AppShell, type NavItem } from '../../components/AppShell';
 import { Spinner, Notice, Button, cx } from '../../components/ui';
 import { api, ApiError } from '../../lib/api';
@@ -36,10 +37,15 @@ export default function OwnerApp() {
   const e = me?.entitlement;
   const locked = ws && !ws.activation.firstValueAt ? 'Download your first Audit Shield to unlock this (about 90 seconds).' : undefined;
   const nav: NavItem[] = [
-    { to: '/app', label: 'Pay & Freedom Shield', icon: ShieldCheck, match: ['/app/plan', '/app/reports', '/app/quarterly'], dot: !!ws?.drift?.alerts.length },
+    { to: '/app', label: 'Your Paycheck Split', icon: ShieldCheck, match: ['/app/plan', '/app/reports', '/app/quarterly'], dot: !!ws?.drift?.alerts.length },
     { to: '/app/playbooks', label: 'Tax-Savings Playbooks', icon: Gift, dimmed: locked },
-    { to: '/app/addons', label: 'My CPA & Services', icon: UserCheck, match: ['/app/cpa'], dimmed: locked },
-    { to: '/app/rewards', label: 'Rewards', icon: Trophy, dimmed: locked, dot: ws?.rollover?.status === 'earned' && !ws.rollover.rewardChoice },
+    { to: '/app/cpa', label: 'VIP CPA Marketplace', icon: UserCheck, dimmed: locked },
+    { to: '/app/addons', label: 'Services & Add-Ons', icon: PackagePlus, dimmed: locked },
+  ];
+  // Secondary links live under the main four so the sidebar stays calm.
+  const secondary: NavItem[] = [
+    { to: '/app/rewards', label: 'Win your VIP & rewards', icon: Trophy, dimmed: locked, dot: ws?.rollover?.status === 'earned' && !ws.rollover.rewardChoice },
+    ...(ws?.trial ? [{ to: '/app/trial', label: `${90}-day trial`, icon: Clock, dot: ws.trial.status === 'missed' || ws.trial.feeStatus === 'due' }] : []),
   ];
   const sub = path.replace(/^\/app\/?/, '').split('/')[0];
   const shieldTabs = [
@@ -48,11 +54,7 @@ export default function OwnerApp() {
     { to: '/app/reports', label: 'Audit Shield reports', key: 'reports' },
     { to: '/app/quarterly', label: 'Quarterly & drift', key: 'quarterly', locked: !hasFeature(e, 'quarterly') },
   ];
-  const cpaTabs = [
-    { to: '/app/addons', label: 'Services & add-ons', key: 'addons' },
-    { to: '/app/cpa', label: 'My CPA', key: 'cpa', locked: !hasFeature(e, 'cpaMatch') },
-  ];
-  const tabs = shieldTabs.some((t) => t.key === sub) ? shieldTabs : cpaTabs.some((t) => t.key === sub) ? cpaTabs : null;
+  const tabs = shieldTabs.some((t) => t.key === sub) ? shieldTabs : null;
 
   let view;
   if (error) view = <Notice tone="bad" action={<Button onClick={() => location.reload()}>Retry</Button>}>{error}</Notice>;
@@ -68,11 +70,12 @@ export default function OwnerApp() {
         addons: <AddonsView />,
         cpa: <CpaView />,
         rewards: <RewardsView />,
+        trial: <TrialView />,
         settings: <SettingsView />,
       }[sub] ?? <HomeView />;
   }
   return (
-    <AppShell nav={nav} home="/app" settings="/app/settings">
+    <AppShell nav={nav} secondary={secondary} home="/app" settings="/app/settings" status={ws?.member ? <MemberBadge m={ws.member} /> : null}>
       {tabs && ws?.activation.firstValueAt ? (
         <div className="-mt-2 mb-6 flex gap-1 overflow-x-auto border-b border-line">
           {tabs.map((t) => (

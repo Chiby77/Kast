@@ -228,6 +228,19 @@ CREATE TABLE IF NOT EXISTS major_moves (
   id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, firm_id TEXT, question TEXT NOT NULL,
   amount REAL, answer TEXT, answered_at TEXT, created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS trials (
+  user_id TEXT PRIMARY KEY, started_at TEXT NOT NULL, data TEXT NOT NULL DEFAULT '{}',
+  fee_status TEXT, fee_notified_at TEXT, fee_paid_at TEXT
+);
+CREATE TABLE IF NOT EXISTS cpa_launches (
+  user_id TEXT PRIMARY KEY, logo_file_id TEXT, color TEXT, csv_file_id TEXT, csv_rows INTEGER,
+  notes TEXT, status TEXT NOT NULL DEFAULT 'waiting', submitted_at TEXT, done_at TEXT, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS costs (
+  month TEXT PRIMARY KEY, ads REAL NOT NULL DEFAULT 0, outreach REAL NOT NULL DEFAULT 0,
+  commissions REAL NOT NULL DEFAULT 0, overhead REAL NOT NULL DEFAULT 0, server REAL NOT NULL DEFAULT 0,
+  updated_at TEXT
+);
 CREATE TABLE IF NOT EXISTS app_state (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL

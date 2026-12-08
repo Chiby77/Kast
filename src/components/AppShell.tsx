@@ -20,36 +20,38 @@ export interface NavItem {
   dimmed?: string;
 }
 
-export function AppShell({ nav, children, home, settings }: { nav: NavItem[]; children: ReactNode; home: string; settings?: string }) {
+export function AppShell({ nav, children, home, settings, secondary = [], status }: { nav: NavItem[]; children: ReactNode; home: string; settings?: string; secondary?: NavItem[]; status?: ReactNode }) {
   const { me, setMe } = useSession();
   const { path, navigate } = useRouter();
   const [open, setOpen] = useState(false);
   const tier = tierById(me?.entitlement?.status === 'active' ? me.entitlement.tier : null);
-  const isActive = (n: NavItem) => (n.match ?? []).some((m) => (m === home ? path === home : path.startsWith(m))) || (n.to === home ? path === home : path.startsWith(n.to));
+  const isActive = (n: NavItem): boolean => (n.match ?? []).some((m) => (m === home ? path === home : path.startsWith(m))) || (n.to === home ? path === home : path.startsWith(n.to));
   const signOut = async () => {
     await api.post('/auth/logout');
     setMe({ user: null });
     navigate('/');
   };
+  const item = (n: NavItem, small = false) => (
+    <Link
+      key={n.to}
+      to={n.dimmed ? home : n.to}
+      onClick={() => {
+        setOpen(false);
+        if (n.dimmed) toast(n.dimmed);
+      }}
+      title={n.dimmed}
+      className={cx('flex items-center gap-3 rounded-xl px-3 font-medium transition', small ? 'py-2 text-[13px]' : 'py-2.5 text-[14px]', isActive(n) ? 'bg-ink text-cream' : 'text-ink/75 hover:bg-sand hover:text-ink', n.dimmed && 'opacity-40')}
+    >
+      <n.icon className={cx(small ? 'size-4' : 'size-[18px]', isActive(n) ? 'text-gold' : 'text-muted')} />
+      <span className="flex-1">{n.label}</span>
+      {n.dot ? <span className="size-2 rounded-full bg-gold" /> : null}
+      {n.dimmed ? <Lock className="size-3.5" /> : n.locked ? <span className="text-[10px] font-bold tracking-wide text-muted uppercase">Upgrade</span> : null}
+    </Link>
+  );
   const NavList = (
     <nav className="space-y-0.5">
-      {nav.map((n) => (
-        <Link
-          key={n.to}
-          to={n.dimmed ? home : n.to}
-          onClick={() => {
-            setOpen(false);
-            if (n.dimmed) toast(n.dimmed);
-          }}
-          title={n.dimmed}
-          className={cx('flex items-center gap-3 rounded-xl px-3 py-2.5 text-[14px] font-medium transition', isActive(n) ? 'bg-ink text-cream' : 'text-ink/75 hover:bg-sand hover:text-ink', n.dimmed && 'opacity-40')}
-        >
-          <n.icon className={cx('size-[18px]', isActive(n) ? 'text-gold' : 'text-muted')} />
-          <span className="flex-1">{n.label}</span>
-          {n.dot ? <span className="size-2 rounded-full bg-gold" /> : null}
-          {n.dimmed ? <Lock className="size-3.5" /> : n.locked ? <span className="text-[10px] font-bold tracking-wide text-muted uppercase">Upgrade</span> : null}
-        </Link>
-      ))}
+      {nav.map((n) => item(n))}
+      {secondary.length ? <div className="mt-4 space-y-0.5 border-t border-line pt-3">{secondary.map((n) => item(n, true))}</div> : null}
     </nav>
   );
   const Footer = (
@@ -57,7 +59,10 @@ export function AppShell({ nav, children, home, settings }: { nav: NavItem[]; ch
       <div className="px-1">
         <p className="truncate text-sm font-semibold">{me?.user?.name}</p>
         <p className="truncate text-xs text-muted">{me?.user?.email}</p>
-        <div className="mt-2">{tier ? <Badge tone="good">{tier.name}</Badge> : <Badge>No plan</Badge>}</div>
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          {tier ? <Badge tone="good">{tier.name}</Badge> : <Badge>No plan</Badge>}
+          {status}
+        </div>
       </div>
       {settings ? (
         <Link to={settings} onClick={() => setOpen(false)} className={cx('flex items-center gap-2 px-1 text-sm hover:text-ink', path.startsWith(settings) ? 'font-semibold text-ink' : 'text-muted')}>

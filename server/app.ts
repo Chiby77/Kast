@@ -3,6 +3,7 @@ import { waitUntil } from '@vercel/functions';
 import { api, whopWebhook } from './routes.js';
 import { api2 } from './routes2.js';
 import { api3 } from './routes3.js';
+import { api4 } from './routes4.js';
 import { csrfGuard } from './auth.js';
 import { ensureSchema, IS_SERVERLESS } from './db.js';
 import { claimJobSlot, runAllJobs } from './jobs.js';
@@ -60,6 +61,7 @@ export function createApp() {
   app.use('/api', api);
   app.use('/api', api2);
   app.use('/api', api3);
+  app.use('/api', api4);
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found.' }));
   app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     console.error(err);

@@ -23,6 +23,8 @@ import {
   type CpaIntake,
   type OwnerIntake,
   type Tier,
+  TRIAL,
+  cpaValueUnlocked,
 } from '../shared/catalog.js';
 import { INDUSTRIES, US_STATES } from '../shared/constants.js';
 import { calculatePaySplit, fmt, marginalRate, augustaRule } from '../shared/engine.js';
@@ -31,9 +33,9 @@ import { matchFirms } from '../shared/matching.js';
 import { all, getEntitlement, getProfile, id, json, logEvent, now, one, run, saveEntitlement, saveProfile, tx, upsertLead, type UserRow } from './db.js';
 import { createSession, createUser, currentUser, destroySession, isAdmin, rateLimit, requireAdmin, requireUser, verifyPassword } from './auth.js';
 import { appUrl, sendEmail } from './email.js';
-import { billingChecklist, billingConfigured, createCheckout, metaFromPlan, planEnvName, planId, verifyWebhook, type CheckoutKind, type CheckoutMeta } from './whop.js';
+import { billingChecklist, billingConfigured, createCheckout, prepayEnvName, metaFromPlan, planEnvName, planId, verifyWebhook, type CheckoutKind, type CheckoutMeta } from './whop.js';
 import { KAST_BRAND, voucherStatus, addonView, bonusView, canAddSeat, createReport, firmBrand, firmCandidates, firmSeatsUsed, ownerPlan, ownerWorkspace, pulseDue, reportPdf, yearStart } from './services.js';
-import { firmActivationFor, guestPassValid, openPass, rolloverFor, startRolloverIfEligible } from './growth.js';
+import { ensureGiftPasses, memberStatusFor, firmActivationFor, guestPassValid, openPass, rolloverFor, startRolloverIfEligible } from './growth.js';
 import { contactInfo } from './routes3.js';
 import { deterministicOffer, groqOffer, type AgentPayload } from './agent.js';
 import { augustaResolution } from './content.js';
@@ -150,7 +152,8 @@ api.post('/billing/checkout', requireUser, async (req, res) => {
   const item = str(req.body?.item, 40);
   const billing: Billing = req.body?.billing === 'monthly' ? 'monthly' : 'annual';
   const e = await getEntitlement(u.id);
-  if (!['tier', 'upgrade', 'rollover', 'addon'].includes(kind)) return bad(res, 'Unknown checkout.');
+  if (!['tier', 'upgrade', 'rollover', 'addon', 'trial', 'trial-fee'].includes(kind)) return bad(res, 'Unknown checkout.');
+  const term = Number(req.body?.term) || undefined;
 
   let envName: string;
   if (kind === 'tier' || kind === 'upgrade') {
@@ -170,10 +173,23 @@ api.post('/billing/checkout', requireUser, async (req, res) => {
     const ro = await rolloverFor(u);
     if (!ro || ro.status !== 'earned' || ro.rewardChoice !== 'rollover') return bad(res, 'Earn the rollover first, then choose it as your reward.');
     envName = ro.from === 'steady' ? 'WHOP_PLAN_ROLLOVER_VIP' : planEnvName('upgrade', ro.rule.to, 'annual', ro.from);
+  } else if (kind === 'trial') {
+    // 90-day accountability trial: card on file, Steady Cashflow free for 90 days, terms agreed up front.
+    if (u.role === 'cpa') return bad(res, 'The trial is for S-Corp owners.');
+    if (isActive(e)) return bad(res, 'You already have a plan.');
+    if (await one('SELECT 1 FROM trials WHERE user_id = ?', u.id)) return bad(res, 'The free trial can only be used once.');
+    if (req.body?.acceptTerms !== true) return bad(res, 'Please confirm the trial terms first.');
+    await logEvent(u.id, 'trial_terms_accepted', { fee: TRIAL.fee });
+    envName = planEnvName('trial', 'steady');
+  } else if (kind === 'trial-fee') {
+    const t = await one<any>('SELECT * FROM trials WHERE user_id = ?', u.id);
+    if (!t || t.fee_status !== 'due') return bad(res, 'There is no accountability fee due on your account.');
+    envName = planEnvName('trial-fee', 'steady');
   } else {
     const a = ADDONS.find((x) => x.id === item);
     if (!a || a.phase !== 'now' || (u.role && a.role !== u.role)) return bad(res, 'Unknown add-on.');
-    envName = planEnvName('addon', a.id);
+    if (term && !a.prepay?.some((p) => p.months === term)) return bad(res, 'Unknown prepay option.');
+    envName = term ? prepayEnvName(a.id, term) : planEnvName('addon', a.id);
   }
 
   const plan = planId(envName);
@@ -182,7 +198,13 @@ api.post('/billing/checkout', requireUser, async (req, res) => {
     return bad(res, 'Checkout isn\'t switched on for this plan yet. We\'ve noted your interest and will email you as soon as it is.', 503);
   }
   const rolloverEnv = envName === 'WHOP_PLAN_ROLLOVER_VIP' || envName.startsWith('WHOP_PLAN_UPGRADE_');
-  const meta: CheckoutMeta = { user_id: u.id, kind: envName === 'WHOP_PLAN_GUEST_STEADY' ? 'guest' : rolloverEnv ? 'rollover' : kind, item: kind === 'rollover' ? (await rolloverFor(u))!.rule.to : item, billing: rolloverEnv ? 'annual' : billing };
+  const meta: CheckoutMeta = {
+    user_id: u.id,
+    kind: envName === 'WHOP_PLAN_GUEST_STEADY' ? 'guest' : rolloverEnv ? 'rollover' : kind,
+    item: kind === 'rollover' ? (await rolloverFor(u))!.rule.to : kind === 'trial' || kind === 'trial-fee' ? 'steady' : item,
+    billing: rolloverEnv ? 'annual' : kind === 'trial' ? 'monthly' : billing,
+    term: kind === 'addon' ? term : undefined,
+  };
   try {
     const url = await createCheckout(plan, meta, appUrl('/welcome'));
     await upsertLead(u.email, { stage: 'checkout' });
@@ -198,16 +220,47 @@ async function applyPurchase(userId: string, meta: Omit<CheckoutMeta, 'user_id'>
   if (!u) return;
   const e = await getEntitlement(userId);
   const admin = process.env.ADMIN_EMAILS?.split(',')[0];
+  const paidAmount = payment?.amount && payment.amount > 0 ? payment.amount : 0;
+  if (meta.kind === 'trial-fee') {
+    if (payment) await run('INSERT INTO payments (id, user_id, kind, item, billing, amount, source, created_at) VALUES (?,?,?,?,?,?,?,?)', id('pmt'), userId, 'trial-fee', 'steady', null, paidAmount || TRIAL.fee, source, now());
+    await run("UPDATE trials SET fee_status = 'paid', fee_paid_at = ? WHERE user_id = ?", now(), userId);
+    return;
+  }
+  if (meta.kind === 'trial') {
+    // Trial start (no charge) or a later monthly renewal on the same membership.
+    if (!(await one('SELECT 1 FROM trials WHERE user_id = ?', userId))) {
+      await run('INSERT INTO trials (user_id, started_at, data) VALUES (?,?,?)', userId, now(), '{}');
+      await logEvent(userId, 'trial_started');
+      await ensureGiftPasses(u);
+      void await sendEmail(u.email, `Your ${TRIAL.days}-day trial has started`, [`Steady Cashflow is yours free for ${TRIAL.days} days, ${u.name.split(' ')[0]}.`, `Keep it free by finishing three things: your Audit Shield and new salary within ${TRIAL.setupDays} days, an honest review and one public post, and ${TRIAL.referrals} friends who join with your gift passes. Miss them and a one-time $${TRIAL.fee} accountability fee is due on day ${TRIAL.days}.`], { label: 'Start step 1', url: appUrl('/onboarding') });
+    }
+    if (paidAmount) await run('INSERT INTO payments (id, user_id, kind, item, billing, amount, source, created_at) VALUES (?,?,?,?,?,?,?,?)', id('pmt'), userId, 'tier', 'steady', 'monthly', paidAmount, source, now());
+    if (!isActive(e) || e.tier !== 'steady') await saveEntitlement(userId, { role: 'owner', tier: 'steady', billing: 'monthly', status: 'active', source, whopMembershipId: membershipId });
+    if (paidAmount) await creditReferral(u, source);
+    return;
+  }
   if (meta.kind === 'addon') {
     const addon = addonById(meta.item);
-    if (payment) await run('INSERT INTO payments (id, user_id, kind, item, billing, amount, source, created_at) VALUES (?,?,?,?,?,?,?,?)', id('pmt'), userId, 'addon', meta.item, null, payment.amount && payment.amount > 0 ? payment.amount : addon?.price ?? 0, source, now());
+    const term = Number(meta.term) || 0;
+    const prepay = term ? addon?.prepay?.find((p) => p.months === term) : undefined;
+    if (payment) await run('INSERT INTO payments (id, user_id, kind, item, billing, amount, source, created_at) VALUES (?,?,?,?,?,?,?,?)', id('pmt'), userId, 'addon', meta.item, prepay ? `prepay-${term}` : null, payment.amount && payment.amount > 0 ? payment.amount : (addon?.price ?? 0) * (term || 1), source, now());
     const firstTime = !e.addons.includes(meta.item);
+    if (prepay) await logEvent(userId, 'continuity_prepaid', { addon: meta.item, months: prepay.months + prepay.free });
     if (firstTime) await saveEntitlement(userId, { addons: [...e.addons, meta.item] });
     await run("UPDATE addon_requests SET status = 'purchased' WHERE user_id = ? AND addon_id = ?", userId, meta.item);
     await logEvent(userId, 'addon_purchased', { addon: meta.item });
     if (meta.item === 'filing' && (await voucherStatus(userId)).eligible) await logEvent(userId, 'voucher_used', { state: (await getProfile(userId)).workspace.plan?.state ?? null });
     // CPA lead packs and the monthly lead pass add priority routing credits (lead pass: 1 free lead on day 1, then 1 per month).
-    if (addon?.leadCredits && (payment || firstTime)) await run('UPDATE cpa_firms SET priority_credits = priority_credits + ? WHERE user_id = ?', addon.leadCredits, userId);
+    if (addon?.leadCredits && (payment || firstTime)) {
+      // A prepaid term buys a credit for every month of access (paid + free); the sign-up bonus is granted once.
+      const credits = (prepay && addon.cadence === 'month' ? (prepay.months + prepay.free) * addon.leadCredits : addon.leadCredits) + (firstTime ? addon.signupCredits ?? 0 : 0);
+      await run('UPDATE cpa_firms SET priority_credits = priority_credits + ? WHERE user_id = ?', credits, userId);
+    }
+    if (meta.item === 'white-label-launch' && firstTime) {
+      await run('INSERT INTO cpa_launches (user_id, status, created_at) VALUES (?,?,?) ON CONFLICT(user_id) DO NOTHING', userId, 'awaiting-files', now());
+      if (admin) void await sendEmail(admin, `48-hour launch bought — ${u.name}`, [`${u.name} <${u.email}> bought the white-label launch. Their upload card is open; you'll see them in the setup queue once files arrive.`], { label: 'Open setup queue', url: appUrl('/admin/launches') });
+    }
+    if (meta.item === 'urgent-cpa' && admin) void await sendEmail(admin, `URGENT: 24-hour CPA match — ${u.name}`, [`${u.name} <${u.email}>${u.phone ? ` · ${u.phone}` : ''} bought the 24-hour emergency CPA match. Route their IRS letter to a verified CPA in their state now.`], { label: 'Open Admin', url: appUrl('/admin') });
     // Continuity sign-up bonus: free prior-quarter catch-up audit in week 1 of bookkeeping.
     if (meta.item === 'bookkeeping' && firstTime) {
       await logEvent(userId, 'bookkeeping_catchup_due');
@@ -238,8 +291,14 @@ async function applyPurchase(userId: string, meta: Omit<CheckoutMeta, 'user_id'>
   }
   await startRolloverIfEligible(userId);
   await upsertLead(u.email, { stage: t.id, role: t.role });
-  // Referral credit only counts once the friend has actually paid (admin comps don't count).
-  const ref = source === 'whop' ? await one<any>("SELECT * FROM referrals WHERE referred_user_id = ? AND status = 'signed_up'", userId) : undefined;
+  await creditReferral(u, source);
+  void await sendEmail(u.email, `You're in — ${t.name}`, [`Thanks, ${u.name.split(' ')[0]}. Your ${t.name} plan is active.`, t.role === 'owner' ? 'Next: about three minutes to see your exact tax savings and download your first Audit Shield.' : 'Next: run your first client report. The sample client is ready.'], { label: 'Start now', url: appUrl('/onboarding') });
+}
+
+
+/** Referral credit only counts once the friend has actually paid (admin comps don't count). */
+async function creditReferral(u: UserRow, source: 'whop' | 'admin') {
+  const ref = source === 'whop' ? await one<any>("SELECT * FROM referrals WHERE referred_user_id = ? AND status = 'signed_up'", u.id) : undefined;
   if (ref) {
     const referrer = await one<UserRow>('SELECT * FROM users WHERE id = ?', ref.referrer_id);
     // Self-referral guard: same signup network as the referrer doesn't count.
@@ -251,7 +310,6 @@ async function applyPurchase(userId: string, meta: Omit<CheckoutMeta, 'user_id'>
       void await sendEmail(referrer.email, 'Someone you invited just joined KAST', [`${u.name.split(' ')[0]} joined KAST through your link.`, step ? `Challenge progress: ${step.progress ?? (step.done ? 'done' : '')}.` : 'Thank you for passing it on.'], { label: 'Open KAST', url: appUrl(referrer.role === 'cpa' ? '/firm' : '/app/rewards') });
     }
   }
-  void await sendEmail(u.email, `You're in — ${t.name}`, [`Thanks, ${u.name.split(' ')[0]}. Your ${t.name} plan is active.`, t.role === 'owner' ? 'Next: about three minutes to see your exact tax savings and download your first Audit Shield.' : 'Next: run your first client report. The sample client is ready.'], { label: 'Start now', url: appUrl('/onboarding') });
 }
 
 async function revokePurchase(userId: string, meta: Omit<CheckoutMeta, 'user_id'> | null, reason: 'canceled' | 'refunded') {
@@ -533,6 +591,13 @@ api.post('/owner/bonus-claimed', requireUser, async (req, res) => {
 /* Add-ons (both roles)                                                */
 /* ================================================================== */
 
+async function firmStats(userId: string) {
+  const e = await getEntitlement(userId);
+  const closedWon = (await one<{ n: number }>("SELECT COUNT(*) AS n FROM cpa_clients WHERE firm_id = ? AND status = 'closed_won' AND sample = 0", userId))?.n ?? 0;
+  const daysActive = e.startedAt ? Math.floor((Date.now() - new Date(e.startedAt).getTime()) / 86_400_000) : 0;
+  return { closedWon, daysActive };
+}
+
 api.post('/addons/:id', requireUser, async (req, res) => {
   const u = req.user!;
   const a = ADDONS.find((x) => x.id === req.params.id);
@@ -542,7 +607,24 @@ api.post('/addons/:id', requireUser, async (req, res) => {
   if (e.addons.includes(a.id)) return bad(res, 'You already have this.');
   if (a.phase !== 'now') return bad(res, 'This add-on is coming soon.');
   if (addonIncluded(a, e.tier)) return bad(res, 'This is already included in your plan.');
-  if (a.marketplace && !hasFeature(e, 'cpaMatch')) return bad(res, 'This is delivered by your matched CPA, so it needs Own Your Time.', 402);
+  // The 24-hour emergency match is how owners without a CPA get one fast; everything else marketplace needs a match.
+  if (a.marketplace && a.id !== 'urgent-cpa' && !hasFeature(e, 'cpaMatch')) return bad(res, 'This is delivered by your matched CPA, so it needs Own Your Time.', 402);
+  if (a.gate === 'cpa-value') {
+    const firm = await firmStats(u.id);
+    if (!cpaValueUnlocked(firm.closedWon, firm.daysActive)) return bad(res, 'This unlocks once you\'ve closed 3 clients with KAST or been with us 60 days.', 402);
+  }
+  const term = Number(req.body?.term) || 0;
+  if (term && !a.prepay?.some((p) => p.months === term)) return bad(res, 'Unknown prepay option.');
+  if (term) {
+    const pre = planId(prepayEnvName(a.id, term));
+    if (billingConfigured() && pre) {
+      try {
+        return res.json({ url: await createCheckout(pre, { user_id: u.id, kind: 'addon', item: a.id, term }, appUrl('/welcome')) });
+      } catch (err) {
+        console.error(err);
+      }
+    }
+  }
   if (a.id === 'filing' && (await voucherStatus(u.id)).eligible && !planId('WHOP_PLAN_ADDON_FILING_VIP') && billingConfigured()) {
     /* fall through to request flow so the $500 discount is honoured manually */
   }
@@ -556,7 +638,7 @@ api.post('/addons/:id', requireUser, async (req, res) => {
     }
   }
   if (!await one("SELECT 1 FROM addon_requests WHERE user_id = ? AND addon_id = ? AND status = 'requested'", u.id, a.id)) {
-    await run('INSERT INTO addon_requests (id, user_id, addon_id, status, note, created_at) VALUES (?,?,?,?,?,?)', id('req'), u.id, a.id, 'requested', str(req.body?.note, 500), now());
+    await run('INSERT INTO addon_requests (id, user_id, addon_id, status, note, created_at) VALUES (?,?,?,?,?,?)', id('req'), u.id, a.id, 'requested', str(req.body?.note, 500) || (term ? `Prepay ${term} months` : ''), now());
     if (process.env.ADMIN_EMAILS) void await sendEmail(process.env.ADMIN_EMAILS.split(',')[0], `Add-on request: ${a.title}`, [`${u.name} <${u.email}> asked for ${a.title}.`], { label: 'Open Admin', url: appUrl('/admin') });
   }
   res.json({ requested: true });
@@ -635,7 +717,9 @@ async function firmJson(u: UserRow) {
     payouts: { owed: (await one<{ n: number }>("SELECT COALESCE(SUM(firm_share),0) AS n FROM payouts WHERE firm_id = ? AND status = 'owed'", u.id))?.n ?? 0, paid: (await one<{ n: number }>("SELECT COALESCE(SUM(firm_share),0) AS n FROM payouts WHERE firm_id = ? AND status = 'paid'", u.id))?.n ?? 0 },
     stats: { closedWon, reportsGenerated, pipelineValue: clients.filter((c) => !c.sample).reduce((s, c) => s + c.result.annualSavings, 0) },
     bonuses: await bonusView(e, 'cpa'),
-    addons: await addonView(e, u.id, 'cpa'),
+    addons: await addonView(e, u.id, 'cpa', { cpaValue: cpaValueUnlocked(closedWon, daysActive) }),
+    member: await memberStatusFor(u.id),
+    launch: e.addons.includes('white-label-launch') ? await one<any>('SELECT status, csv_rows, submitted_at, done_at, logo_file_id IS NOT NULL AS has_logo, color FROM cpa_launches WHERE user_id = ?', u.id) : null,
     pulseDue: await pulseDue(u.id, u.created_at),
     activation: await firmActivationFor(u),
     rollover: await rolloverFor(u),

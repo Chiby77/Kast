@@ -21,8 +21,8 @@ import { planFromIntake, sanitizePlan, type OwnerPlan } from '../shared/defaults
 import { ratingStatus, type FirmCandidate } from '../shared/matching.js';
 import { DATA_DIR, putFile, getFile, all, countEvents, getEntitlement, getProfile, id, json, now, one, run, type UserRow } from './db.js';
 import { renderReport, dataFingerprint, type ReportBrand } from './pdf.js';
-import { planEnvName, planId, billingConfigured } from './whop.js';
-import { creditBalance, ensureGiftPasses, ownerActivationFor, rolloverFor, safeToSpend } from './growth.js';
+import { planEnvName, planId, billingConfigured, prepayEnvName } from './whop.js';
+import { creditBalance, ensureGiftPasses, memberStatusFor, ownerActivationFor, rolloverFor, safeToSpend, trialFor } from './growth.js';
 
 export const yearStart = (d = new Date()) => `${d.getFullYear()}-01-01T00:00:00.000Z`;
 
@@ -74,10 +74,11 @@ export async function voucherStatus(userId: string, today = new Date()): Promise
   return { eligible: true, reason: match ? null : `Choose your CPA by ${activateBy.toLocaleDateString('en-US', { month: 'long', day: 'numeric' })} to keep it.`, expires: feb15.toISOString() };
 }
 
-export async function addonView(e: Entitlement, userId: string, role: 'owner' | 'cpa') {
+export async function addonView(e: Entitlement, userId: string, role: 'owner' | 'cpa', unlocked = { cpaValue: false }) {
   const requests = await all<{ addon_id: string; status: string }>('SELECT addon_id, status FROM addon_requests WHERE user_id = ?', userId);
   const voucher = role === 'owner' ? await voucherStatus(userId) : null;
-  return ADDONS.filter((a) => a.role === role).map((a) => {
+  // Value-first gate: hidden offers stay hidden until the customer has already had a win.
+  return ADDONS.filter((a) => a.role === role && (a.gate !== 'cpa-value' || unlocked.cpaValue || e.addons.includes(a.id))).map((a) => {
     const voucherApplied = a.id === 'filing' && !!voucher?.eligible;
     return {
       ...a,
@@ -88,6 +89,7 @@ export async function addonView(e: Entitlement, userId: string, role: 'owner' | 
       price: voucherApplied ? a.vipPrice ?? a.price - 500 : a.price,
       voucherApplied,
       voucherNote: a.id === 'filing' ? voucher?.reason ?? null : null,
+      prepayOptions: (a.prepay ?? []).map((p) => ({ ...p, price: a.price * p.months, purchasable: billingConfigured() && !!planId(prepayEnvName(a.id, p.months)) })),
     };
   });
 }
@@ -144,9 +146,11 @@ export async function ownerWorkspace(user: UserRow) {
     driftAlertsLast30d: await countEvents(user.id, 'drift_alert', new Date(Date.now() - 30 * 86_400_000).toISOString()),
     profit: result.profit,
     salary: result.salaryUsed,
-    priorIrsNotice: !!intake?.priorIrsNotice,
+    priorIrsNotice: !!intake?.priorIrsNotice || !!(await one('SELECT 1 FROM notices WHERE user_id = ? LIMIT 1', user.id)),
     booksBehind: intake?.booksStatus === 'behind' || intake?.booksStatus === 'shoebox',
     monthsActive,
+    firstValue: reports.length > 0,
+    hasMatch: !!match,
     today: new Date(),
     cpaKickoffDone: !!match?.kickoff_at,
     seatsUsed: 0,
@@ -207,6 +211,8 @@ export async function ownerWorkspace(user: UserRow) {
     majorMovesLeft: hasFeature(e, 'majorMove') ? Math.max(0, 2 - majorMoves.filter((m) => !e.startedAt || m.created_at >= e.startedAt).length) : 0,
     safeToSpend: hasFeature(e, 'safeToSpend') ? safeToSpend({ distributions: result.distributions, ytdDistributions: Number(ledger?.ytdDistributions ?? 0), estimatedRemaining: quarterly.estimatedRemaining }) : null,
     phone: user.phone ?? null,
+    member: await memberStatusFor(user.id),
+    trial: await trialFor(user),
     dream: { goal: intake?.dreamGoal ?? '', amount: Number(intake?.dreamAmount ?? 0) },
     services: Object.fromEntries((await all<any>('SELECT addon_id, stage, last_close, note, updated_at FROM services WHERE user_id = ?', user.id)).map((r) => [r.addon_id, { stage: r.stage, lastClose: r.last_close, note: r.note, updatedAt: r.updated_at }])) as Record<string, { stage: number; lastClose: string | null; note: string | null; updatedAt: string }>,
     notices: await all<{ id: string; filename: string; status: string; created_at: string }>('SELECT id, filename, status, created_at FROM notices WHERE user_id = ? ORDER BY created_at DESC', user.id),

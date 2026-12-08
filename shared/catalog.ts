@@ -350,26 +350,41 @@ export interface AddOn {
   signupBonus?: string;
   /** Price after the VIP filing voucher. */
   vipPrice?: number;
+  /** What doing it the traditional way costs (real market ranges, shown before the price). */
+  anchor?: string;
+  /** Hidden until the customer has already had a win with KAST. */
+  gate?: 'cpa-value';
+  /** Continuity prepay: pay for `months`, get `free` extra months. */
+  prepay?: Array<{ months: number; free: number }>;
+  /** Extra lead credits granted once, on the first payment. */
+  signupCredits?: number;
+  /** Monthly alternative to an annual add-on. */
+  monthlyAlt?: number;
 }
 
 export const ADDONS: AddOn[] = [
-  { id: 'setup-call', role: 'owner', title: '30-minute white-glove payroll & shield setup call', price: 197, cadence: 'one-time', problem: 'You\'d rather someone sit with you while you put the salary into Gusto or ADP.', search: '"How do I set up S-Corp officer payroll in Gusto?"', delivery: 'Answer 5 quick questions, book a time, and we configure your paycheck with you on screen. Takes 30 minutes.', trigger: 'Offered right after checkout.', marketplace: false, phase: 'now', includedIn: ['vip'] },
-  { id: 'hire-kids', role: 'owner', title: '"Hire Your Kids" tax-free family payroll kit', price: 497, cadence: 'year', problem: 'Income your children could earn at a 0% federal rate is being taxed at your top rate.', search: '"Can I legally pay my kids through my S-Corp tax-free?"', delivery: 'Three inputs per child produce an employment agreement, an IRS-ready job description and a monthly timesheet PDF.', trigger: 'Shown when you have children aged 7–17.', marketplace: false, phase: 'now' },
-  { id: 'extra-entity', role: 'owner', title: 'Extra entity (per additional EIN)', price: 497, cadence: 'year', problem: 'You run more than one company and each needs its own documented split.', search: '"Reasonable compensation with two S-Corps"', delivery: 'A second pay split, Audit Shield and legal packet for the extra company.', trigger: 'Shown when you have more than one company.', marketplace: false, phase: 'now' },
-  { id: 'solo401k', role: 'owner', title: 'Solo 401(k) profit shelter', price: 1497, cadence: 'year', problem: 'Extra profit is being taxed at your top rate.', search: '"How to shelter $50k from taxes as an S-Corp owner"', delivery: 'Contribution slider, plan adoption board resolution, and a partner custodian to open the account.', trigger: 'Shown when profit passes $120,000.', marketplace: false, phase: 'now' },
-  { id: 'audit-defense', role: 'owner', title: 'Zero-deductible IRS audit defense', price: 997, cadence: 'year', problem: 'An IRS letter would mean $300–$500/hr in professional fees.', search: '"How much does an S-Corp IRS audit lawyer cost?"', delivery: 'Your matched CPA represents you on IRS notices about the covered year. Upload a notice and they take it from there.', trigger: 'Shown at month 6, or sooner if salary is under 40% of profit or you had a prior IRS notice.', marketplace: true, cpaShare: 500, phase: 'now' },
-  { id: 'filing', role: 'owner', title: 'Done-for-you Form 1120-S + clean books', price: 2400, vipPrice: 1900, cadence: 'year', problem: 'Year-end books aren\'t reconciled and the return is due March 15.', search: '"Behind on S-Corp bookkeeping, Form 1120-S deadline"', delivery: 'Your matched CPA reconciles the year and e-files the 1120-S and K-1. Track every stage in the app.', trigger: 'Shown November 1 – February 15, or when books are behind.', marketplace: true, cpaShare: 0.8, phase: 'now' },
+  { id: 'setup-call', role: 'owner', title: '30-minute white-glove Gusto / ADP setup call', price: 197, cadence: 'one-time', problem: 'You\'re staring at your payroll login, scared one wrong button will cost you.', search: '"How do I set up S-Corp officer payroll in Gusto?"', delivery: 'Answer 5 quick questions, pick a time, and we enter your KAST salary, officer tax settings and pay schedule with you on screen. 30 minutes, done.', anchor: 'A CPA or payroll consultant bills 2–3 hours to review and fix officer payroll settings: usually $300–$750, plus days of back-and-forth email.', trigger: 'Offered right after checkout.', marketplace: false, phase: 'now', includedIn: ['vip'] },
+  { id: 'urgent-cpa', role: 'owner', title: '24-hour emergency CPA match', price: 397, cadence: 'one-time', problem: 'An IRS letter arrived and you don\'t have a CPA yet.', search: '"Got an IRS letter about my S-Corp, who do I call?"', delivery: 'We route your letter to a verified S-Corp CPA licensed in your state within 24 business hours. They tell you what it means and what to do next.', anchor: 'Finding a CPA who will take a new client mid-season usually means a week of calls and a $300–$500 first consultation.', trigger: 'Shown when you upload an IRS letter or told us about a past one.', marketplace: true, cpaShare: 0.8, phase: 'now', includedIn: ['vip'] },
+  { id: 'hire-kids', role: 'owner', title: '"Hire Your Kids" tax-free family payroll kit', price: 497, cadence: 'year', problem: 'Income your children could earn at a 0% federal rate is being taxed at your top rate.', search: '"Can I legally pay my kids through my S-Corp tax-free?"', delivery: 'Three inputs per child produce an employment agreement, an IRS-ready job description and a monthly timesheet PDF.', trigger: 'Shown after your first win when you have children aged 7–17.', marketplace: false, phase: 'now' },
+  { id: 'extra-entity', role: 'owner', title: 'Extra company (per additional EIN)', price: 497, cadence: 'year', problem: 'You run more than one company and each needs its own documented split.', search: '"Reasonable compensation with two S-Corps"', delivery: 'A second pay split, Audit Shield and legal packet for the extra company.', trigger: 'Shown when you run more than one company.', marketplace: false, phase: 'now' },
+  { id: 'solo401k', role: 'owner', title: 'Solo 401(k) profit shelter', price: 1497, cadence: 'year', problem: 'Extra profit is being taxed at your top rate.', search: '"How to shelter $50k from taxes as an S-Corp owner"', delivery: 'Contribution slider, plan adoption board resolution, and a partner custodian to open the account.', trigger: 'Shown after your first win when profit passes $120,000.', marketplace: false, phase: 'now' },
+  { id: 'audit-defense', role: 'owner', title: 'Zero-deductible IRS audit defense', price: 997, cadence: 'year', problem: 'An IRS letter would mean $300–$500 an hour in professional fees.', search: '"How much does an S-Corp IRS audit lawyer cost?"', delivery: 'Your matched CPA represents you on IRS notices about the covered year. Upload a notice and they take it from there.', anchor: 'Paying a CPA or tax attorney by the hour for an audit typically runs $300–$500 an hour, often $3,000–$10,000 in total.', trigger: 'Shown at month 6, or sooner if your salary is under 40% of profit.', marketplace: true, cpaShare: 500, phase: 'now' },
+  { id: 'filing', role: 'owner', title: 'Done-for-you Form 1120-S + clean books', price: 2400, vipPrice: 1900, cadence: 'year', problem: 'Year-end books aren\'t reconciled and the return is due March 15.', search: '"Behind on S-Corp bookkeeping, Form 1120-S deadline"', delivery: 'Your matched CPA reconciles the year and e-files the 1120-S and K-1. Track every stage in the app.', anchor: 'Tax preparers average about $800 for the 1120-S alone, before any year-end clean-up of the books.', trigger: 'Shown November 1 – February 15, or when your books are behind.', marketplace: true, cpaShare: 0.8, phase: 'now' },
   { id: 'clean-books', role: 'owner', title: 'Shoebox-to-clean-books sprint', price: 797, cadence: 'one-time', problem: 'Your books are a shoebox and the numbers in KAST are guesses.', search: '"Catch up on a year of QuickBooks fast"', delivery: 'Your matched CPA\'s team reconciles the year so your Audit Shield runs on real numbers.', trigger: 'Shown when you tell us your books are behind.', marketplace: true, cpaShare: 0.8, phase: 'now' },
-  { id: 'bookkeeping', role: 'owner', title: 'Done-for-you monthly bookkeeping', price: 297, cadence: 'month', problem: 'Receipts and categorising eat your evenings.', search: '"I hate categorizing QuickBooks receipts every weekend"', delivery: 'Your matched CPA\'s team closes your books by the 10th of each month and syncs profit back into KAST.', trigger: 'Offered after your CPA kickoff call.', marketplace: true, cpaShare: 0.8, phase: 'now', signupBonus: 'Free prior-quarter catch-up & clean-up audit in week 1 ($797 value).' },
+  { id: 'bookkeeping', role: 'owner', title: 'Hands-off monthly bookkeeping', price: 297, cadence: 'month', problem: 'Receipts and categorising eat your evenings.', search: '"I hate categorizing QuickBooks receipts every weekend"', delivery: 'Your matched CPA\'s team closes your books by the 10th of each month and syncs profit back into KAST. Every month you also get a tax-reserve & profit scorecard.', trigger: 'Shown in tax season, when books are behind, or after your CPA kickoff.', marketplace: true, cpaShare: 0.8, phase: 'now', signupBonus: 'Free prior-quarter catch-up & clean-up audit in week 1 ($797 value).', prepay: [{ months: 6, free: 1 }, { months: 12, free: 2 }] },
 
-  { id: 'white-label-launch', role: 'cpa', title: '48-hour white-label & CSV roster launch', price: 1497, cadence: 'one-time', problem: 'Setup is the bottleneck between buying and billing.', search: '"How long does it take to onboard a new practice tool?"', delivery: 'We set up your Brand Studio (logo, colours) and import your whole S-Corp client spreadsheet within 48 hours.', trigger: 'Offered right after checkout.', marketplace: false, phase: 'now' },
-  { id: 'lead-pack-5', role: 'cpa', title: '5-client "jump the line" VIP lead pack', price: 2997, cadence: 'one-time', problem: 'You want new S-Corp clients now, not when the queue reaches you.', search: '"Buy qualified S-Corp leads for my accounting firm"', delivery: '#1 priority routing in your state for 5 paying VIP owners ($150k+ revenue), with a no-ghosting replacement guarantee. Capped at 2 firms per state.', trigger: 'Advisory Partner firms.', marketplace: false, phase: 'now', leadCredits: 5 },
-  { id: 'lead-pack-10', role: 'cpa', title: '10-client "state domination" VIP lead pack', price: 4997, cadence: 'one-time', problem: 'You want to own your state\'s VIP S-Corp flow.', search: '"Exclusive accounting leads by state"', delivery: 'Top-of-state routing for 10 VIP owners plus a 1-on-1 call-closing review. Saves $1,000 vs two 5-packs.', trigger: 'Advisory Partner firms.', marketplace: false, phase: 'now', leadCredits: 10 },
-  { id: 'lead-pass', role: 'cpa', title: 'Monthly VIP lead pass', price: 497, cadence: 'month', problem: 'You want predictable new S-Corp clients each month.', search: '"Steady flow of S-Corp advisory clients"', delivery: 'Steady monthly introductions to pre-qualified owners in your licensed states.', trigger: 'Advisory Partner firms.', marketplace: false, phase: 'now', leadCredits: 1, signupBonus: '1 free VIP lead on day 1 ($1,000 value).' },
-  { id: 'mastermind', role: 'cpa', title: 'The $500k CPA offer mastermind', price: 15000, cadence: 'year', problem: 'Retainers are underpriced and partners work 60-hour weeks.', search: '"How to scale my accounting firm past $500k"', delivery: 'Weekly live offer teardowns, call reviews and deal-desk coaching to move clients to $3k–$10k retainers.', trigger: 'Offered 90 days in, after 15+ reports.', marketplace: false, phase: 'now' },
-  { id: 'firm-audit-defense', role: 'cpa', title: 'Firm-wide white-label audit defense', price: 1997, cadence: 'year', problem: 'Clients want protection under your brand.', search: '"White-label audit defense for CPA firms"', delivery: 'Coming soon.', trigger: 'Phase 2.', marketplace: false, phase: 'later' },
-  { id: 'bulk-1120s', role: 'cpa', title: 'Tax-season bulk 1120-S export pack', price: 2997, cadence: 'year', problem: 'Re-keying salary data into tax software every spring.', search: '"Bulk export reasonable compensation to tax software"', delivery: 'Coming soon.', trigger: 'Phase 2.', marketplace: false, phase: 'later' },
+  { id: 'white-label-launch', role: 'cpa', title: '48-hour white-label & client list launch', price: 1497, cadence: 'one-time', problem: 'Setup is the bottleneck between buying and billing.', search: '"How long does it take to onboard a new practice tool?"', delivery: 'Upload your logo, pick your colour and drop in your client spreadsheet. We build your branded portal and import every client within 48 hours.', anchor: 'Having staff key in 50–75 clients and brand a portal takes 15–25 hours of billable time.', trigger: 'Offered right after checkout.', marketplace: false, phase: 'now' },
+  { id: 'lead-pack-5', role: 'cpa', title: '"Jump the line" pack: 5 VIP S-Corp clients', price: 2997, cadence: 'one-time', problem: 'You want new S-Corp clients now, not when the queue reaches you.', search: '"Buy qualified S-Corp leads for my accounting firm"', delivery: '#1 priority routing in your state for 5 paying VIP owners ($150k+ revenue), with a no-ghosting replacement guarantee. Capped at 2 firms per state.', trigger: 'Shown once you\'ve closed 3 clients.', marketplace: false, phase: 'now', leadCredits: 5 },
+  { id: 'lead-flow', role: 'cpa', title: 'Monthly VIP lead flow', price: 997, cadence: 'month', problem: 'You want new S-Corp clients arriving every month, not in bursts.', search: '"Steady flow of S-Corp advisory clients"', delivery: '1 pre-qualified VIP S-Corp owner matched to your firm every month, with a no-ghosting replacement guarantee. Cancel any time.', trigger: 'Shown once you\'ve closed 3 clients.', marketplace: false, phase: 'now', leadCredits: 1, signupCredits: 2, signupBonus: '2 pre-qualified VIP S-Corp clients routed to you in your first 14 days ($2,000 value), more than double your first month.', prepay: [{ months: 12, free: 2 }] },
+  { id: 'deal-desk-workshop', role: 'cpa', title: '"Close your next 5 retainers" live workshop', price: 597, cadence: 'one-time', problem: 'Proposals go out, but clients stall at $3k+ retainers.', search: '"How to price S-Corp advisory retainers"', delivery: 'One 90-minute live group session: we review your real proposals from the Offer & Bonus Agent, role-play objections and hand you our closing checklist.', anchor: 'A practice-growth consultant charges $250–$500 an hour for the same proposal reviews.', trigger: 'Shown in months 3–6.', marketplace: false, phase: 'now' },
+  { id: 'deal-desk-club', role: 'cpa', title: 'Live Deal-Desk Club', price: 297, cadence: 'month', problem: 'You\'re closing clients and want help pricing the next ten at $5k–$10k.', search: '"Accounting firm pricing coaching group"', delivery: 'Two group deal-desk calls a month where we review your live client quotes. Cancel any time.', trigger: 'Unlocks after you\'ve closed 3 clients or been with us 60 days.', marketplace: false, phase: 'now', gate: 'cpa-value', signupBonus: 'Free 1-on-1 proposal & pricing audit on day 1 ($1,000 value).', prepay: [{ months: 12, free: 2 }] },
+  { id: 'firm-audit-defense', role: 'cpa', title: 'Zero-surprise IRS audit protection for all your clients', price: 1997, monthlyAlt: 247, cadence: 'year', problem: 'Clients ask "what if I get audited?" and you have no easy answer.', search: '"White-label audit defense for CPA firms"', delivery: 'Include $0 out-of-pocket audit defense under your firm\'s logo in every package you sell. If a covered client is audited over their KAST salary split, the defense pool covers representation, so you never send an awkward hourly bill.', trigger: 'Tax season.', marketplace: false, phase: 'later' },
+  { id: 'bulk-1120s', role: 'cpa', title: '"Tax-season ready" one-click filing exports', price: 1497, monthlyAlt: 197, cadence: 'year', problem: 'Every spring someone re-types each client\'s salary, draws and reimbursements into tax software.', search: '"Bulk export reasonable compensation to tax software"', delivery: 'One clean file with every client\'s W-2 salary, owner draws and reimbursements, ready for UltraTax, Drake or ProConnect, plus extra logins for seasonal preparers.', trigger: 'Tax season.', marketplace: false, phase: 'later' },
 ];
+
+/** Annual prepay framing: pay for 12 months, get 2 more free (14 months of access). */
+export const PREPAY = { months: 12, free: 2 } as const;
+export const prepayLine = (monthly: number) => `${PREPAY.months} months + ${PREPAY.free} months free (${PREPAY.months + PREPAY.free} months total, ${'$' + (monthly * PREPAY.free).toLocaleString('en-US')} value)`;
 
 export const addonById = (id: string) => ADDONS.find((a) => a.id === id);
 export const MARKETPLACE_SPLIT = { cpa: 0.8, kast: 0.2 } as const;
@@ -482,6 +497,10 @@ export interface TriggerContext {
   daysActive: number;
   kids?: number;
   entities?: number;
+  /** Has the owner downloaded their first Audit Shield (their first win)? */
+  firstValue?: boolean;
+  /** Has a CPA match? */
+  hasMatch?: boolean;
 }
 
 export interface TriggerPrompt {
@@ -492,6 +511,8 @@ export interface TriggerPrompt {
   body: string;
   cta: string;
   priority: number;
+  /** Which moment in the customer journey this belongs to. */
+  moment?: 'first-win' | 'halfway' | 'last-chance' | 'upgrade' | 'emergency';
 }
 
 function inFilingSeason(d: Date) {
@@ -531,30 +552,113 @@ export function evaluateTriggers(c: TriggerContext): TriggerPrompt[] {
   }
   if (e.role === 'owner') {
     const has = (id: string) => e.addons.includes(id);
-    // Defense, filing and bookkeeping are delivered by a matched CPA, so they're offered on Own Your Time only.
+    // Defense, filing and bookkeeping are delivered by a matched CPA: VIPs buy them directly, everyone else is shown the VIP route.
     const vip = e.tier === 'vip';
-    if (!has('hire-kids') && (c.kids ?? 0) > 0)
-      out.push({ id: 'addon-kids', kind: 'addon', target: 'hire-kids', headline: `Your ${c.kids === 1 ? 'child' : `${c.kids} children`} could earn up to $16,100 each at a 0% federal rate.`, body: 'The family payroll kit writes the employment agreement, job description and timesheet for you.', cta: 'See the kit', priority: 62 });
-    if (!has('extra-entity') && (c.entities ?? 1) > 1)
-      out.push({ id: 'addon-entity', kind: 'addon', target: 'extra-entity', headline: 'Your other company needs its own documented split.', body: 'Add a second pay split, Audit Shield and legal packet per extra EIN.', cta: 'Add an entity', priority: 55 });
-    if (!has('solo401k') && c.profit > 120_000)
-      out.push({ id: 'addon-401k', kind: 'addon', target: 'solo401k', headline: 'Profit is high enough to shelter a real amount.', body: 'A Solo 401(k) can take up to $72,000 a year before tax, based on your W-2 salary.', cta: 'See what you could shelter', priority: 60 });
+    const viaVip = (p: TriggerPrompt): TriggerPrompt => (vip ? p : { ...p, kind: 'upgrade', target: 'vip', cta: 'Get it with Own Your Time', body: `${p.body} Delivered by your matched CPA on Own Your Time.` });
+    // Emergency: an IRS letter with no CPA yet.
+    if (c.priorIrsNotice && !vip && !has('urgent-cpa'))
+      out.push({ id: 'addon-urgent', kind: 'addon', target: 'urgent-cpa', moment: 'emergency', headline: 'Got an IRS letter? Don\'t answer it alone.', body: 'A verified S-Corp CPA licensed in your state looks at it within 24 business hours and tells you exactly what to do.', cta: 'Get a CPA in 24 hours', priority: 99 });
+    // First big win: only after the first Audit Shield.
+    if (c.firstValue) {
+      if (!has('solo401k') && c.profit > 120_000)
+        out.push({ id: 'addon-401k', kind: 'addon', target: 'solo401k', moment: 'first-win', headline: 'Your profit is high enough to shelter a real amount.', body: 'A Solo 401(k) can take up to $72,000 a year before tax, based on your W-2 salary.', cta: 'See what you could shelter', priority: 70 });
+      if (!has('hire-kids') && (c.kids ?? 0) > 0)
+        out.push({ id: 'addon-kids', kind: 'addon', target: 'hire-kids', moment: 'first-win', headline: `Your ${c.kids === 1 ? 'child' : `${c.kids} children`} could earn up to $16,100 each at a 0% federal rate.`, body: 'The family payroll kit writes the employment agreement, job description and timesheet for you.', cta: 'See the kit', priority: 68 });
+      if (!has('extra-entity') && (c.entities ?? 1) > 1)
+        out.push({ id: 'addon-entity', kind: 'addon', target: 'extra-entity', moment: 'first-win', headline: 'Your other company needs its own documented split.', body: 'Add a second pay split, Audit Shield and legal packet per extra EIN.', cta: 'Add a company', priority: 55 });
+    }
+    // Last chance: tax season or books behind.
+    if (!has('filing') && (inFilingSeason(c.today) || c.booksBehind))
+      out.push(viaVip({ id: 'addon-filing', kind: 'addon', target: 'filing', moment: 'last-chance', headline: 'Form 1120-S is due March 15.', body: vip && e.billing === 'annual' ? 'Your $500 VIP voucher applies automatically: $2,400 becomes $1,900.' : 'Your CPA reconciles the books and files for you.', cta: 'Get it filed', priority: 80 }));
     if (vip && !has('clean-books') && c.booksBehind)
-      out.push({ id: 'addon-clean', kind: 'addon', target: 'clean-books', headline: 'Your Audit Shield is only as good as your books.', body: 'Your matched CPA\'s team reconciles the year so the numbers are real before filing.', cta: 'Clean up my books', priority: 58 });
-    if (vip && !has('audit-defense') && (c.monthsActive >= 6 || (c.profit > 0 && c.salary / c.profit < 0.4) || c.priorIrsNotice))
-      out.push({ id: 'addon-defense', kind: 'addon', target: 'audit-defense', headline: 'Put a professional between you and any IRS letter.', body: 'If a notice arrives about the covered year, your matched CPA handles it with no deductible.', cta: 'Add audit defense', priority: c.priorIrsNotice ? 70 : 50 });
-    if (vip && !has('filing') && (inFilingSeason(c.today) || c.booksBehind))
-      out.push({ id: 'addon-filing', kind: 'addon', target: 'filing', headline: 'Form 1120-S is due March 15.', body: e.billing === 'annual' ? 'Your $500 VIP voucher applies automatically.' : 'Your matched CPA reconciles the books and files for you.', cta: 'Get it filed', priority: 65 });
-    if (vip && !has('bookkeeping') && c.cpaKickoffDone)
-      out.push({ id: 'addon-books', kind: 'addon', target: 'bookkeeping', headline: 'Hand off the monthly books.', body: 'Your CPA\'s team closes the month by the 10th and syncs profit back here. Sign up and the prior-quarter catch-up is free.', cta: 'Add monthly bookkeeping', priority: 40 });
+      out.push({ id: 'addon-clean', kind: 'addon', target: 'clean-books', moment: 'last-chance', headline: 'Your Audit Shield is only as good as your books.', body: 'Your matched CPA\'s team reconciles the year so the numbers are real before filing.', cta: 'Clean up my books', priority: 66 });
+    if (vip && !has('bookkeeping') && (c.cpaKickoffDone || inFilingSeason(c.today) || c.booksBehind))
+      out.push({ id: 'addon-books', kind: 'addon', target: 'bookkeeping', moment: 'last-chance', headline: 'Never do another month of receipts.', body: 'Your CPA\'s team closes the month by the 10th. Sign up and the prior-quarter catch-up audit ($797 value) is free.', cta: 'Hand off my books', priority: 45 });
+    // Halfway point: month 6, or salary under 40% of profit.
+    if (!has('audit-defense') && (c.monthsActive >= 6 || (c.profit > 0 && c.salary / c.profit < 0.4)))
+      out.push(viaVip({ id: 'addon-defense', kind: 'addon', target: 'audit-defense', moment: 'halfway', headline: 'Lock in $0 out-of-pocket IRS defense before you file.', body: 'If a notice arrives about the covered year, a CPA handles it with no deductible.', cta: 'Add audit defense', priority: 60 }));
   }
-  if (e.tier === 'scale' && c.seatsUsed >= 25)
-    out.push({ id: 'scale-to-signature', kind: 'upgrade', target: 'signature', headline: 'All 25 client seats are in use.', body: 'Signature Advisory adds 50 seats, the back-book scanner and the Offer & Bonus Agent.', cta: 'See upgrade options', priority: 95 });
+  if (e.tier === 'scale' && c.seatsUsed >= 22)
+    out.push({ id: 'scale-to-signature', kind: 'upgrade', target: 'signature', moment: 'upgrade', headline: `${c.seatsUsed} of 25 client seats are in use.`, body: 'Signature Advisory gives you 75 seats, the back-book scanner and the Offer & Bonus Agent.', cta: 'See upgrade options', priority: 95 });
   if (e.tier === 'signature' && c.closedWon >= 3)
-    out.push({ id: 'signature-to-partner', kind: 'upgrade', target: 'partner', headline: `${c.closedWon} clients said yes. Time to get new ones sent to you.`, body: 'Advisory Partner removes seat caps and routes paying VIP owners in your states to your firm.', cta: 'See upgrade options', priority: 85 });
-  if (e.role === 'cpa' && !e.addons.includes('mastermind') && c.daysActive >= 90 && c.reportsGenerated >= 15)
-    out.push({ id: 'addon-mastermind', kind: 'addon', target: 'mastermind', headline: 'You\'ve run 15+ comp studies. Price them like advisory.', body: 'Weekly offer teardowns to package $6k–$10k retainers.', cta: 'Learn about the mastermind', priority: 40 });
+    out.push({ id: 'signature-to-partner', kind: 'upgrade', target: 'partner', moment: 'first-win', headline: `${c.closedWon} clients said yes. Time to get new ones sent to you.`, body: 'Advisory Partner removes seat caps and routes paying VIP owners in your states to your firm.', cta: 'See upgrade options', priority: 85 });
+  if (e.tier === 'partner' && c.closedWon >= 3 && !e.addons.includes('lead-flow') && !e.addons.includes('lead-pack-5'))
+    out.push({ id: 'addon-leads', kind: 'addon', target: 'lead-flow', moment: 'first-win', headline: `${c.closedWon} clients closed. Want new ones arriving every month?`, body: 'Monthly VIP lead flow: 2 pre-qualified clients in your first 14 days, then 1 every month.', cta: 'See lead flow', priority: 80 });
+  if (e.role === 'cpa' && !e.addons.includes('deal-desk-workshop') && c.daysActive >= 90 && c.daysActive <= 200)
+    out.push({ id: 'addon-workshop', kind: 'addon', target: 'deal-desk-workshop', moment: 'halfway', headline: 'Proposals out, retainers stuck at $3k?', body: 'One 90-minute live session reviewing your real proposals and objections.', cta: 'See the workshop', priority: 40 });
   return out.sort((a, b) => b.priority - a.priority);
+}
+
+/** Value-first gate: the Deal-Desk Club only appears after KAST has made the firm money. */
+export function cpaValueUnlocked(closedWon: number, daysActive: number) {
+  return closedWon >= 3 || daysActive >= 60;
+}
+
+/* ------------------------------------------------------------------ */
+/* Member status (continuity loyalty titles)                           */
+/* ------------------------------------------------------------------ */
+
+export type MemberLevel = 'silver' | 'gold' | 'diamond';
+export interface MemberStatus {
+  level: MemberLevel;
+  label: string;
+  perks: string[];
+  next: string | null;
+}
+
+/** Silver months 1–5, Gold month 6+ (or a 6-month prepay), Diamond month 12+ (or an annual prepay). */
+export function memberStatus(p: { billing: Billing | null; monthsActive: number; prepaidMonths?: number }): MemberStatus {
+  const prepaid = p.prepaidMonths ?? 0;
+  const level: MemberLevel = p.billing === 'annual' || prepaid >= 12 || p.monthsActive >= 12 ? 'diamond' : prepaid >= 6 || p.monthsActive >= 6 ? 'gold' : 'silver';
+  const perks: Record<MemberLevel, string[]> = {
+    silver: ['Every sign-up bonus in your plan', 'Full KAST software'],
+    gold: ['Priority support: your help requests jump the queue', 'Free yearly Audit Shield re-certification', 'Everything in Silver'],
+    diamond: ['Rate lock: your price never goes up while you stay', 'Founder WhatsApp line', 'Everything in Gold'],
+  };
+  const label = { silver: 'Silver member', gold: 'Gold member', diamond: 'Diamond member' }[level];
+  const next = level === 'silver' ? `Gold at month 6 (or switch to annual for Diamond now)` : level === 'gold' ? 'Diamond at month 12 (or switch to annual now)' : null;
+  return { level, label, perks: perks[level], next };
+}
+
+/* ------------------------------------------------------------------ */
+/* 90-day accountability trial (cash-tight owners)                     */
+/* ------------------------------------------------------------------ */
+/*
+ * Steady Cashflow free for 90 days with a card on file. Hit the three terms
+ * and the 90 days cost nothing; then normal monthly billing starts. Miss them
+ * and a one-time accountability fee is due on day 90. The terms are things
+ * that get the owner results and bring in customers (lower CAC).
+ */
+export const TRIAL = { tier: 'steady' as const, days: 90, setupDays: 14, referrals: 3, fee: 297 };
+
+export interface TrialFacts {
+  startedAt: string;
+  today: Date;
+  firstReportAt: string | null;
+  payrollDoneAt: string | null;
+  reviewAt: string | null;
+  socialAt: string | null;
+  paidReferrals: number;
+}
+
+export function evaluateTrial(f: TrialFacts) {
+  const start = new Date(f.startedAt).getTime();
+  const day = 86_400_000;
+  const setupBy = new Date(start + TRIAL.setupDays * day).toISOString();
+  const endsAt = new Date(start + TRIAL.days * day).toISOString();
+  const within = (t: string | null, by: string) => !!t && t <= by;
+  const steps = [
+    { id: 'setup', label: `Download your Audit Shield and set your new salary in payroll within ${TRIAL.setupDays} days`, done: within(f.firstReportAt, setupBy) && within(f.payrollDoneAt, setupBy), deadline: setupBy, progress: `${f.firstReportAt ? 'Audit Shield ✓' : 'Audit Shield —'} · ${f.payrollDoneAt ? 'payroll ✓' : 'payroll —'}` },
+    { id: 'story', label: 'Leave an honest review and share one public post about your result', done: !!f.reviewAt && !!f.socialAt, deadline: endsAt, progress: `${f.reviewAt ? 'review ✓' : 'review —'} · ${f.socialAt ? 'post ✓' : 'post —'}` },
+    { id: 'friends', label: `Bring ${TRIAL.referrals} business friends who join with your gift passes`, done: f.paidReferrals >= TRIAL.referrals, deadline: endsAt, progress: `${Math.min(f.paidReferrals, TRIAL.referrals)}/${TRIAL.referrals} joined` },
+  ];
+  const nowIso = f.today.toISOString();
+  const missed = steps.some((s) => !s.done && s.deadline < nowIso);
+  const allDone = steps.every((s) => s.done);
+  // 'missed': a deadline passed, so the fee will apply on day 90 (they keep using KAST until then).
+  const status: 'active' | 'met' | 'missed' | 'fee-due' = allDone ? 'met' : nowIso >= endsAt ? 'fee-due' : missed ? 'missed' : 'active';
+  const daysLeft = Math.max(0, Math.ceil((new Date(endsAt).getTime() - f.today.getTime()) / day));
+  return { steps: steps.map((s) => ({ ...s, missed: !s.done && s.deadline < nowIso })), status, endsAt, daysLeft, fee: TRIAL.fee };
 }
 
 /* ------------------------------------------------------------------ */
@@ -594,7 +698,7 @@ export const ROLLOVERS: Record<RolloverFrom, RolloverRule> = {
   solo: {
     from: 'solo', to: 'steady', name: 'Earn your Steady Cashflow rollover', days: 30, rewards: ['rollover'],
     steps: [
-      { id: 'first-report', label: 'Download your first Audit Shield within 7 days', howTo: 'Open Pay & Freedom Shield and click "Download my Audit Shield".', deadlineDays: 7, verification: 'Checked automatically.' },
+      { id: 'first-report', label: 'Download your first Audit Shield within 7 days', howTo: 'Open Your Paycheck Split and click "Download my Audit Shield".', deadlineDays: 7, verification: 'Checked automatically.' },
       { id: 'owner-referrals', label: '2 S-Corp owners you invite join a paid plan within 30 days', howTo: 'Share your gift link from Rewards. Your friend gets $100 off and the Augusta Rule kit free.', deadlineDays: 30, verification: 'Checked automatically when their payment clears.' },
     ],
   },

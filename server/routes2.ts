@@ -249,14 +249,19 @@ api2.post('/firm/clients/import', requireUser, async (req, res) => {
   const u = req.user!;
   const e = await getEntitlement(u.id);
   if (u.role !== 'cpa' || !hasFeature(e, 'clients')) return bad(res, 'Choose a firm plan to import clients.', 402);
-  let parsed;
   try {
-    parsed = parseRosterCsv(String(req.body?.csv ?? ''));
+    res.json(await importRoster(u.id, String(req.body?.csv ?? '')));
   } catch (err) {
-    return bad(res, (err as Error).message);
+    bad(res, (err as Error).message);
   }
+});
+
+/** Imports a client CSV into a firm's roster, up to its seat limit. Also used by the admin setup queue. */
+export async function importRoster(firmUserId: string, csv: string) {
+  const e = await getEntitlement(firmUserId);
+  const parsed = parseRosterCsv(csv);
   const limit = seatLimit(e);
-  const used = await firmSeatsUsed(u.id);
+  const used = await firmSeatsUsed(firmUserId);
   const room = limit === null ? Infinity : Math.max(0, limit - used);
   const states = new Set(US_STATES.map(([c]) => c));
   const toAdd = parsed.rows.slice(0, room === Infinity ? undefined : room);
@@ -269,12 +274,12 @@ api2.post('/firm/clients/import', requireUser, async (req, res) => {
       email: r.email,
       notes: 'Imported from CSV',
     };
-    await run('INSERT INTO cpa_clients (id, firm_id, data, status, sample, created_at, updated_at) VALUES (?,?,?,?,?,?,?)', id('cli'), u.id, JSON.stringify(data), 'active', 0, now(), now());
+    await run('INSERT INTO cpa_clients (id, firm_id, data, status, sample, created_at, updated_at) VALUES (?,?,?,?,?,?,?)', id('cli'), firmUserId, JSON.stringify(data), 'active', 0, now(), now());
   }
   const skipped = parsed.rows.length - toAdd.length;
-  if (toAdd.length) await logEvent(u.id, 'clients_imported', { n: toAdd.length });
-  res.json({ added: toAdd.length, skipped, warnings: [...parsed.errors.slice(0, 10), ...(skipped ? [`${skipped} rows skipped — all ${limit} seats are in use. Upgrade to add the rest.`] : [])] });
-});
+  if (toAdd.length) await logEvent(firmUserId, 'clients_imported', { n: toAdd.length });
+  return { added: toAdd.length, skipped, warnings: [...parsed.errors.slice(0, 10), ...(skipped ? [`${skipped} rows skipped — all ${limit} seats are in use. Upgrade to add the rest.`] : [])] };
+}
 
 api2.put('/firm/packages', requireUser, async (req, res) => {
   const u = req.user!;

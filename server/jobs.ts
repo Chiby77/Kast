@@ -10,6 +10,7 @@
  *  6. Year-end war room — invite VIP owners and their CPA between Nov 1 and Dec 15
  * Each job records what it sent in `events` so nothing is sent twice.
  */
+import { trialFeeJob } from './routes4.js';
 import { ESTIMATED_TAX_DUE_DATES } from '../shared/constants.js';
 import { hasFeature } from '../shared/catalog.js';
 import { all, getEntitlement, json, logEvent, now, one, run, saveProfile, type UserRow } from './db.js';
@@ -152,6 +153,7 @@ export async function runAllJobs() {
     ['feedbackCycle', feedbackCycle],
     ['activationRescue', activationRescue],
     ['warRoomInvites', warRoomInvites],
+    ['trialFees', trialFeeJob],
   ] as const) {
     try {
       out[name] = (await job()) ?? 'ok';

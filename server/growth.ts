@@ -3,7 +3,7 @@
  * store credit and the VIP Safe-to-Spend meter.
  */
 import crypto from 'node:crypto';
-import { GIFT_PASS, ROLLOVERS, evaluateRollover, isActive, tierById, type RolloverFrom, type RolloverState, type Tier } from '../shared/catalog.js';
+import { GIFT_PASS, ROLLOVERS, TRIAL, evaluateRollover, evaluateTrial, isActive, memberStatus, tierById, type RolloverFrom, type RolloverState, type Tier } from '../shared/catalog.js';
 import { ownerActivation, firmActivation, type Activation } from '../shared/activation.js';
 import { all, getEntitlement, getProfile, id, json, now, one, run, type UserRow } from './db.js';
 
@@ -171,6 +171,50 @@ export function safeToSpend(p: { distributions: number; ytdDistributions: number
   // estimated personal tax still due on this year's income before spending.
   const spendable = Math.max(0, remaining - p.estimatedRemaining);
   return { weekly: Math.round(spendable / weeksLeft), weeksLeft, remaining: Math.round(remaining), heldForTax: Math.round(Math.min(remaining, p.estimatedRemaining)) };
+}
+
+/* ------------------------------------------------------------------ */
+/* 90-day accountability trial                                         */
+/* ------------------------------------------------------------------ */
+
+export async function trialFor(user: UserRow) {
+  const row = await one<any>('SELECT * FROM trials WHERE user_id = ?', user.id);
+  if (!row) return null;
+  const data = json<any>(row.data, {});
+  const paid = (await one<{ n: number }>("SELECT COUNT(*) AS n FROM referrals WHERE referrer_id = ? AND status = 'paid' AND paid_at >= ?", user.id, row.started_at))?.n ?? 0;
+  const state = evaluateTrial({
+    startedAt: row.started_at,
+    today: new Date(),
+    firstReportAt: (await one<{ t: string }>('SELECT MIN(created_at) AS t FROM reports WHERE user_id = ? AND client_id IS NULL', user.id))?.t ?? null,
+    payrollDoneAt: await firstEvent(user.id, 'payroll_done'),
+    reviewAt: data.reviewAt ?? null,
+    socialAt: data.socialAt ?? null,
+    paidReferrals: paid,
+  });
+  return { ...state, startedAt: row.started_at, feeStatus: row.fee_status as string | null, data };
+}
+
+export async function updateTrialData(userId: string, patch: Record<string, unknown>) {
+  const row = await one<any>('SELECT data FROM trials WHERE user_id = ?', userId);
+  if (!row) return false;
+  await run('UPDATE trials SET data = ? WHERE user_id = ?', JSON.stringify({ ...json<any>(row.data, {}), ...patch }), userId);
+  return true;
+}
+
+export { TRIAL };
+
+/* ------------------------------------------------------------------ */
+/* Member status (Silver / Gold / Diamond)                             */
+/* ------------------------------------------------------------------ */
+
+export async function memberStatusFor(userId: string) {
+  const e = await getEntitlement(userId);
+  if (!isActive(e)) return null;
+  const first = (await one<{ t: string }>('SELECT MIN(created_at) AS t FROM payments WHERE user_id = ?', userId))?.t ?? e.startedAt ?? null;
+  const monthsActive = first ? Math.floor((Date.now() - new Date(first).getTime()) / (30.44 * 86_400_000)) : 0;
+  const prepaid = await all<{ data: string }>("SELECT data FROM events WHERE user_id = ? AND type = 'continuity_prepaid'", userId);
+  const prepaidMonths = Math.max(0, ...prepaid.map((r) => Number(json<any>(r.data, {}).months) || 0));
+  return memberStatus({ billing: e.billing, monthsActive, prepaidMonths });
 }
 
 export { tierById, type Tier };

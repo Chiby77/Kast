@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Gift, ArrowRight, Clock, DollarSign, Star, ShieldCheck, CalendarCheck, Mail, CheckCircle2, Users, Pencil, FileCheck2, Bell, Sun, Heart } from 'lucide-react';
+import { Gift, ArrowRight, Clock, DollarSign, Star, ShieldCheck, CalendarCheck, Mail, CheckCircle2, Users, Pencil, FileCheck2, Bell, Sun, Heart, Headphones, UserCheck, BookOpen, PiggyBank } from 'lucide-react';
 import { Scene, WalkScene, NightTableScene, DinnerScene, OnePageScene } from '../components/scenes';
 import { SitePage } from '../components/Site';
 import { PlanInputs, ResultCard, RoleSliders, usePaySplit } from '../components/PaySplit';
 import { Pricing } from '../components/Pricing';
 import { Button, Card, Eyebrow, Input, MoneyInput, Slider, cx, money, toast } from '../components/ui';
 import { DEFAULT_PLAN, type OwnerPlan } from '../../shared/defaults';
-import { GIFT_PASS, STORE_CREDIT_PCT, tierById, totalValue } from '../../shared/catalog';
+import { GIFT_PASS, STORE_CREDIT_PCT, addonById, tierById, totalValue } from '../../shared/catalog';
 import { prescribe } from '../../shared/prescribe';
 import { api, ApiError } from '../lib/api';
 import { Link, useRouter } from '../lib/router';
@@ -317,7 +317,7 @@ export default function Landing() {
       <section id="shield" className="scroll-mt-20 border-y border-line bg-sand/50 py-20">
         <div className="mx-auto max-w-7xl px-5 lg:px-8">
           <div className="mb-10 max-w-2xl">
-            <Eyebrow>The Pay & Freedom Shield</Eyebrow>
+            <Eyebrow>Your paycheck & tax split</Eyebrow>
             <h2 className="mt-3 text-4xl font-semibold sm:text-5xl">Run your real numbers. Keep the answer.</h2>
             <p className="mt-3 text-[17px] leading-relaxed text-muted">Three short blocks. No popups, no sales call, nothing saved until you say so. Every figure comes from 2026 IRS limits and Bureau of Labor Statistics wage data, not from a guess or a chatbot.</p>
           </div>
@@ -345,7 +345,7 @@ export default function Landing() {
               ) : null}
             </div>
           </div>
-          <Prescribe revenue={plan.revenue} profit={profit} savings={r.annualSavings} />
+          <Prescribe revenue={plan.revenue} profit={profit} savings={r.annualSavings} salary={r.recommendedSalary} state={plan.state} />
         </div>
       </section>
 
@@ -401,6 +401,9 @@ export default function Landing() {
           </div>
         </div>
       </section>
+
+      {/* ---------------- Services ---------------- */}
+      <ServicesSection />
 
       {/* ---------------- Choose your path ---------------- */}
       <section className="mx-auto max-w-7xl px-5 pb-4 lg:px-8">
@@ -727,8 +730,8 @@ function YesNo({ label, value, onChange }: { label: string; value: boolean; onCh
   );
 }
 
-/** Menu upsell: unsell what they don't need, prescribe what they do, then A or B. */
-function Prescribe({ revenue, profit, savings }: { revenue: number; profit: number; savings: number }) {
+/** Menu upsell: unsell, prescribe (vet-style), anchor, A or B, then trades (never discounts) if money is tight. */
+function Prescribe({ revenue, profit, savings, salary, state }: { revenue: number; profit: number; savings: number; salary: number; state: string }) {
   const { me } = useSession();
   const { navigate } = useRouter();
   const [volatile, setVolatile] = useState(false);
@@ -736,58 +739,201 @@ function Prescribe({ revenue, profit, savings }: { revenue: number; profit: numb
   const [booksBehind, setBooks] = useState(false);
   const [notice, setNotice] = useState(false);
   const [shown, setShown] = useState(false);
-  const rx = prescribe({ revenue, profit, annualSavings: Math.max(0, savings), kids, volatile, booksBehind, priorIrsNotice: notice });
+  const [tight, setTight] = useState(false);
+  const [agree, setAgree] = useState(false);
+  const rx = prescribe({ revenue, profit, annualSavings: Math.max(0, savings), kids, volatile, booksBehind, priorIrsNotice: notice, salary, state });
   const pick = (tier: string) => navigate(me?.user ? '/plans' : `/signup?role=owner&plan=${tier}&billing=annual`);
+  const startTrial = () => navigate(me?.user ? '/plans?trial=1' : '/signup?role=owner&plan=trial');
   return (
-    <Card className="mt-8 grid gap-8 p-6 sm:p-8 lg:grid-cols-[1fr_1.3fr]">
-      <div>
-        <Eyebrow>Your prescription</Eyebrow>
-        <h3 className="mt-2 text-2xl font-semibold">Four quick questions, then we tell you what you DON'T need.</h3>
-        <div className="mt-4">
-          <YesNo label="Does revenue swing more than 15% between quarters?" value={volatile} onChange={setVolatile} />
-          <div className="flex items-center justify-between gap-3 border-b border-line py-2.5">
-            <span className="text-sm">Children aged 7–17?</span>
-            <div className="flex gap-1.5">
-              {[0, 1, 2, 3].map((n) => (
-                <button key={n} type="button" onClick={() => setKids(n)} className={cx('num rounded-full border px-3 py-1 text-xs font-semibold', kids === n ? 'border-ink bg-ink text-cream' : 'border-line bg-white text-muted')}>
-                  {n === 3 ? '3+' : n}
+    <Card className="mt-8 p-6 sm:p-8">
+      <div className="grid gap-8 lg:grid-cols-[1fr_1.4fr]">
+        <div>
+          <Eyebrow>Your prescription</Eyebrow>
+          <h3 className="mt-2 text-2xl font-semibold">Four quick questions. First we tell you what you DON'T need.</h3>
+          <div className="mt-4">
+            <YesNo label="Does revenue swing more than 15% between quarters?" value={volatile} onChange={setVolatile} />
+            <div className="flex items-center justify-between gap-3 border-b border-line py-2.5">
+              <span className="text-sm">Children aged 7–17?</span>
+              <div className="flex gap-1.5">
+                {[0, 1, 2, 3].map((n) => (
+                  <button key={n} type="button" onClick={() => setKids(n)} className={cx('num rounded-full border px-3 py-1 text-xs font-semibold', kids === n ? 'border-ink bg-ink text-cream' : 'border-line bg-white text-muted')}>
+                    {n === 3 ? '3+' : n}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <YesNo label="Are your books more than a month behind?" value={booksBehind} onChange={setBooks} />
+            <YesNo label="Ever received an IRS letter?" value={notice} onChange={setNotice} />
+          </div>
+          {!shown ? (
+            <Button className="mt-5 w-full" onClick={() => setShown(true)} icon={<ArrowRight className="size-4" />}>
+              Show my prescription
+            </Button>
+          ) : null}
+        </div>
+        {shown ? (
+          <div className="min-w-0 space-y-6">
+            <div>
+              <p className="kicker !text-[11px] text-rust">Step 1 · Don't buy these</p>
+              <ul className="mt-2 space-y-2">
+                {rx.unsell.map((u) => (
+                  <li key={u.title} className="rounded-xl bg-sand/60 px-3 py-2 text-sm">
+                    <span className="font-semibold text-ink/60 line-through decoration-rust decoration-2">
+                      {u.title} · {u.price}
+                    </span>
+                    <span className="block text-[13px] text-muted">{u.reason}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="rounded-2xl border-l-2 border-emerald bg-sage/50 p-5">
+              <p className="kicker !text-[11px] text-emerald">Step 2 · What you do need</p>
+              <p className="mt-2 text-[15px] leading-relaxed font-medium">{rx.vet.need}</p>
+              <p className="mt-3 text-sm font-semibold">How you use it</p>
+              <ul className="mt-1 space-y-1 text-sm text-ink/80">
+                {rx.vet.howToUse.map((h) => (
+                  <li key={h} className="flex gap-2">
+                    <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald" /> {h}
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-3 text-sm"><b>What changes:</b> {rx.vet.benefits}</p>
+              <p className="mt-2 text-sm"><b>Why it fits you:</b> {rx.vet.whyFits}</p>
+            </div>
+          </div>
+        ) : (
+          <div className="grid place-items-center rounded-2xl border border-dashed border-line p-8 text-center text-sm text-muted">Answer honestly. We'd rather sell you less and keep you for years.</div>
+        )}
+      </div>
+      {shown ? (
+        <div className="mt-8 grid gap-6 border-t border-line pt-8 lg:grid-cols-2">
+          <div>
+            <p className="kicker !text-[11px] text-gold">Step 3 · What this costs the traditional way</p>
+            <ul className="mt-3 divide-y divide-line rounded-2xl border border-line bg-white">
+              {rx.anchor.items.map((a) => (
+                <li key={a.label} className="flex justify-between gap-3 px-4 py-2.5 text-sm">
+                  <span>{a.label}</span>
+                  <span className="num shrink-0 text-muted">{a.range}</span>
+                </li>
+              ))}
+              <li className="flex justify-between gap-3 px-4 py-3 text-sm font-semibold">
+                <span>Every year</span>
+                <span className="num">{rx.anchor.total}</span>
+              </li>
+            </ul>
+            <p className="mt-3 text-sm leading-relaxed text-muted">{rx.anchor.rescue}</p>
+            <p className="mt-2 text-sm leading-relaxed font-medium">{rx.anchor.offer}</p>
+            <p className="mt-2 text-[11px] text-muted">Typical US market ranges; your local firm may charge more or less.</p>
+          </div>
+          <div>
+            <p className="kicker !text-[11px] text-ink">Step 4 · Which would you prefer?</p>
+            <div className="mt-3 grid gap-3">
+              {[rx.optionA, rx.optionB].map((o, i) => (
+                <button key={o.label} type="button" onClick={() => pick(o.tier)} className={cx('rounded-2xl border p-4 text-left transition hover:-translate-y-0.5', o.recommended ? 'border-ink bg-ink text-cream' : 'border-line bg-white')}>
+                  <p className={cx('kicker flex items-center gap-2 !text-[11px]', o.recommended ? 'text-gold' : 'text-emerald')}>
+                    Option {i === 0 ? 'A' : 'B'} · {o.label}
+                    {o.recommended ? <span className="rounded-full bg-gold px-2 py-0.5 text-[10px] text-ink">Our pick for you</span> : null}
+                  </p>
+                  <p className="mt-1.5 text-sm leading-relaxed">{o.line}</p>
                 </button>
               ))}
             </div>
+            <p className="mt-3 text-sm text-muted">{rx.recommendation} {rx.vet.bookNow}</p>
+            <button type="button" onClick={() => setTight(!tight)} className="mt-4 text-sm font-semibold text-emerald underline underline-offset-4">
+              Money's tight right now, or I owe the IRS
+            </button>
           </div>
-          <YesNo label="Are your books more than a month behind?" value={booksBehind} onChange={setBooks} />
-          <YesNo label="Ever received an IRS letter?" value={notice} onChange={setNotice} />
+          {tight ? (
+            <div className="grid gap-4 lg:col-span-2 lg:grid-cols-2">
+              <div className="rounded-2xl border border-gold/60 bg-gold/5 p-5">
+                <p className="kicker !text-[11px] text-gold">Trade 1 · Pay later, earn it free</p>
+                <p className="mt-1 text-lg font-semibold">{rx.downsell.trial.title}</p>
+                <p className="mt-2 text-sm leading-relaxed text-muted">{rx.downsell.trial.body}</p>
+                <p className="mt-3 text-sm font-semibold">Keep the 90 days free by doing these:</p>
+                <ol className="mt-1 list-decimal space-y-1 pl-5 text-sm text-ink/80">
+                  {rx.downsell.trial.terms.map((t) => (
+                    <li key={t}>{t}</li>
+                  ))}
+                </ol>
+                <p className="mt-3 text-[13px] text-muted">Miss them (or cancel early) and a one-time {money(rx.downsell.trial.fee)} accountability fee is due on day 90. After 90 days, Steady Cashflow continues at {money(tierById('steady')!.monthly)}/month; cancel any time.</p>
+                <label className="mt-3 flex items-start gap-2 text-sm">
+                  <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} className="mt-1 size-4 accent-[#122620]" />
+                  I understand the terms and the {money(rx.downsell.trial.fee)} fee if I don't complete them.
+                </label>
+                <Button className="mt-3" disabled={!agree} onClick={startTrial} icon={<ArrowRight className="size-4" />}>
+                  Start my 90 days
+                </Button>
+              </div>
+              {rx.downsell.scope ? (
+                <div className="rounded-2xl border border-line bg-white p-5">
+                  <p className="kicker !text-[11px] text-muted">Trade 2 · A smaller plan</p>
+                  <p className="mt-1 text-lg font-semibold">{rx.downsell.scope.title}</p>
+                  <p className="mt-3 text-sm font-semibold">You keep</p>
+                  <ul className="mt-1 space-y-1 text-sm text-ink/80">
+                    {rx.downsell.scope.keeps.map((k) => (
+                      <li key={k} className="flex gap-2">
+                        <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald" /> {k}
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-3 text-sm font-semibold">You'd miss out on</p>
+                  <ul className="mt-1 space-y-1 text-sm text-muted">
+                    {rx.downsell.scope.loses.map((k) => (
+                      <li key={k} className="flex gap-2">
+                        <span className="font-bold text-rust">✕</span> {k}
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    <Button variant="outline" onClick={() => pick(rx.tier)}>
+                      Keep {tierById(rx.tier)!.name} and every bonus
+                    </Button>
+                    <Button variant="ghost" onClick={() => pick(rx.downsell.scope!.tier)}>
+                      Start with {tierById(rx.downsell.scope.tier)!.name}
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </div>
-        {!shown ? (
-          <Button className="mt-5 w-full" onClick={() => setShown(true)} icon={<ArrowRight className="size-4" />}>
-            Show my prescription
-          </Button>
-        ) : null}
-      </div>
-      {shown ? (
-        <div className="min-w-0">
-          <ul className="space-y-2">
-            {rx.unsell.map((u) => (
-              <li key={u} className="flex gap-2 text-sm leading-relaxed text-muted">
-                <span className="mt-0.5 font-bold text-rust">✕</span> {u}
-              </li>
-            ))}
-          </ul>
-          <p className="mt-4 rounded-xl border-l-2 border-emerald bg-sage/50 p-4 text-[15px] leading-relaxed">{rx.prescription}</p>
-          <p className="mt-5 text-sm font-semibold">Which would you prefer?</p>
-          <div className="mt-2 grid gap-3 sm:grid-cols-2">
-            {[rx.optionA, rx.optionB].map((o, i) => (
-              <button key={o.label} type="button" onClick={() => pick(o.tier)} className={cx('rounded-2xl border p-4 text-left transition hover:-translate-y-0.5', i === 0 ? 'border-ink bg-ink text-cream' : 'border-line bg-white')}>
-                <p className={cx('kicker !text-[11px]', i === 0 ? 'text-gold' : 'text-emerald')}>Option {i === 0 ? 'A' : 'B'} · {o.label}</p>
-                <p className="mt-1.5 text-sm leading-relaxed">{o.line}</p>
-              </button>
-            ))}
-          </div>
-        </div>
-      ) : (
-        <div className="grid place-items-center rounded-2xl border border-dashed border-line p-8 text-center text-sm text-muted">Answer honestly. We'd rather sell you less and keep you for years.</div>
-      )}
+      ) : null}
     </Card>
+  );
+}
+
+function ServicesSection() {
+  const a = (id: string) => addonById(id)!;
+  const cards: Array<{ icon: typeof Users; title: string; price: string; body: string }> = [
+    { icon: Headphones, title: '30-minute Gusto / ADP setup call', price: `${money(a('setup-call').price)} · free on ${tierById('vip')!.name}`, body: 'Never guess which payroll button to click. We set your salary and officer settings up with you, on screen.' },
+    { icon: UserCheck, title: 'Verified CPA match & 24-hour emergency help', price: `${money(a('urgent-cpa').price)} urgent · included in ${tierById('vip')!.name}`, body: 'Four quarterly strategy reviews, a CPA-countersigned Audit Shield and a 24-hour IRS Envelope Panic Button.' },
+    { icon: BookOpen, title: 'Hands-off bookkeeping & Form 1120-S filing', price: `${money(a('bookkeeping').price)}/mo · filing ${money(a('filing').vipPrice!)} on VIP`, body: 'Clean monthly books and your year-end corporate return, handled by a vetted S-Corp CPA.' },
+    { icon: PiggyBank, title: 'Solo 401(k) shelter & IRS audit defense', price: `${money(a('solo401k').price)}/yr · defense ${money(a('audit-defense').price)}/yr`, body: 'Shelter up to $72,000 a year before tax, and $0 out-of-pocket representation if a letter ever comes.' },
+  ];
+  return (
+    <section id="services" className="scroll-mt-20 border-y border-line bg-white py-20">
+      <div className="mx-auto max-w-7xl px-5 lg:px-8">
+        <div className="mb-10 max-w-2xl">
+          <Eyebrow>Services</Eyebrow>
+          <h2 className="mt-3 text-4xl font-semibold">Software when that's enough. Real people when it isn't.</h2>
+          <p className="mt-3 text-[17px] leading-relaxed text-muted">You never have to buy these up front. KAST suggests one only when your numbers say you need it.</p>
+        </div>
+        <div className="grid gap-5 md:grid-cols-2">
+          {cards.map((c) => (
+            <Card key={c.title} className="flex gap-4 p-6">
+              <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-sage text-emerald">
+                <c.icon className="size-5" />
+              </span>
+              <div>
+                <h3 className="text-lg font-semibold">{c.title}</h3>
+                <p className="num mt-0.5 text-xs font-semibold text-gold">{c.price}</p>
+                <p className="mt-2 text-sm leading-relaxed text-muted">{c.body}</p>
+              </div>
+            </Card>
+          ))}
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -804,9 +950,9 @@ function ChallengeSection() {
     <section id="challenge" className="scroll-mt-20 border-y border-line bg-white py-20">
       <div className="mx-auto grid max-w-7xl items-start gap-10 px-5 lg:grid-cols-2 lg:px-8">
         <div>
-          <Eyebrow>The 60-Day Challenge</Eyebrow>
+          <Eyebrow>Win your VIP · the 60-day challenge</Eyebrow>
           <h2 className="mt-3 text-4xl leading-tight font-semibold">Use it properly for 60 days and your first year becomes your VIP upgrade.</h2>
-          <p className="mt-4 text-[17px] leading-relaxed text-muted">On {steady.name} (annual), hit four milestones inside 60 days. Then pick your reward:</p>
+          <p className="mt-4 text-[17px] leading-relaxed text-muted">Buy {steady.name} with no fear of missing out on VIP. Hit four milestones inside 60 days and 100% of what you paid rolls into {vip.name}, so you get your own CPA and the $500 filing voucher for just the difference. Miss a milestone and you simply stay on {steady.name}. Pick your reward:</p>
           <div className="mt-5 grid gap-3 sm:grid-cols-2">
             <Card className="p-5">
               <p className="kicker !text-[11px] text-emerald">Reward A · Rollover</p>

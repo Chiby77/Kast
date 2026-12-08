@@ -117,14 +117,15 @@ test('triggers fire at the agreed moments only', () => {
   assert.equal(evaluateTriggers(ctx({ pdfsThisYear: 2 }))[0].id, 'solo-to-steady');
   assert.equal(evaluateTriggers(ctx({ revenueChangePct: 22 }))[0].id, 'solo-to-steady');
   assert.equal(evaluateTriggers(ctx({ entitlement: ent('steady'), annualSavings: 6000 }))[0].id, 'steady-to-vip');
-  assert.ok(evaluateTriggers(ctx({ profit: 150_000 })).some((t) => t.id === 'addon-401k'));
+  assert.ok(!evaluateTriggers(ctx({ profit: 150_000 })).some((t) => t.id === 'addon-401k'));
+  assert.ok(evaluateTriggers(ctx({ profit: 150_000, firstValue: true })).some((t) => t.id === 'addon-401k'));
   const vip = ent('vip');
   assert.ok(evaluateTriggers(ctx({ entitlement: vip, salary: 30_000 })).some((t) => t.id === 'addon-defense'));
   assert.ok(evaluateTriggers(ctx({ entitlement: vip, today: new Date('2026-11-05') })).some((t) => t.id === 'addon-filing'));
   assert.ok(!evaluateTriggers(ctx({ entitlement: vip, today: new Date('2026-05-05') })).some((t) => t.id === 'addon-filing'));
-  // CPA-delivered add-ons aren't pushed to owners who have no CPA
-  assert.ok(!evaluateTriggers(ctx({ salary: 30_000, today: new Date('2026-11-05') })).some((t) => t.id === 'addon-defense' || t.id === 'addon-filing'));
-  assert.equal(evaluateTriggers(ctx({ entitlement: ent('scale'), seatsUsed: 25 }))[0].id, 'scale-to-signature');
+  // CPA-delivered add-ons point owners without a CPA to Own Your Time instead
+  assert.ok(evaluateTriggers(ctx({ salary: 30_000, today: new Date('2026-11-05') })).filter((t) => t.id === 'addon-defense' || t.id === 'addon-filing').every((t) => t.kind === 'upgrade' && t.target === 'vip'));
+  assert.equal(evaluateTriggers(ctx({ entitlement: ent('scale'), seatsUsed: 22 }))[0].id, 'scale-to-signature');
   assert.equal(evaluateTriggers(ctx({ entitlement: ent('signature'), closedWon: 3 }))[0].id, 'signature-to-partner');
   // CPA never sees owner add-ons
   assert.ok(!evaluateTriggers(ctx({ entitlement: ent('partner'), profit: 900_000 })).some((t) => t.kind === 'addon' && t.target === 'solo401k'));
@@ -168,15 +169,20 @@ test('rollover rules for the other tiers', () => {
 test('menu upsell: unsell, prescribe, A or B', () => {
   const lean = prescribe({ revenue: 120_000, profit: 90_000, annualSavings: 6_000, kids: 0, volatile: false, booksBehind: false, priorIrsNotice: false });
   assert.equal(lean.tier, 'solo');
-  assert.ok(lean.unsell.some((u) => u.includes('Solo 401(k)')));
-  assert.ok(lean.unsell.some((u) => u.includes('family payroll')));
+  assert.ok(lean.unsell.some((u) => u.title.includes('Solo 401(k)')));
+  assert.ok(lean.unsell.some((u) => u.title.includes('family payroll')));
+  assert.ok(lean.anchor.total.includes('$3,800'));
+  assert.equal(lean.downsell.scope, null);
   const moving = prescribe({ revenue: 220_000, profit: 160_000, annualSavings: 11_400, kids: 2, volatile: true, booksBehind: false, priorIrsNotice: false });
   assert.equal(moving.tier, 'steady');
   assert.deepEqual(moving.addons, ['hire-kids', 'solo401k']);
   assert.equal(moving.optionB.tier, 'vip');
+  assert.equal(moving.downsell.scope?.tier, 'solo');
+  assert.ok(moving.downsell.scope!.loses.some((l) => l.includes('Augusta')));
   assert.ok(moving.prescription.includes('$11,400'));
   const messy = prescribe({ revenue: 400_000, profit: 300_000, annualSavings: 20_000, kids: 0, volatile: true, booksBehind: true, priorIrsNotice: false });
-  assert.equal(messy.optionA.tier, 'vip');
+  assert.equal(messy.optionB.tier, 'vip');
+  assert.equal(messy.optionB.recommended, true);
   assert.ok(messy.addons.includes('clean-books'));
 });
 
@@ -231,4 +237,25 @@ test('rating auto-pause below 4.3 after 3 ratings', () => {
   assert.deepEqual(ratingStatus([5, 4, 3]), { rating: 4, paused: true });
   assert.deepEqual(ratingStatus([3]), { rating: 3, paused: false });
   assert.deepEqual(ratingStatus([5, 5, 4]), { rating: 4.7, paused: false });
+});
+
+test('point-of-pain triggers', async () => {
+  const { evaluateTriggers, memberStatus, evaluateTrial, cpaValueUnlocked } = await import('../shared/catalog');
+  const base = { pdfsThisYear: 0, revenueChangePct: 0, annualSavings: 9000, driftAlertsLast30d: 0, profit: 180_000, salary: 90_000, priorIrsNotice: false, booksBehind: false, monthsActive: 1, today: new Date('2026-07-01'), cpaKickoffDone: false, seatsUsed: 0, closedWon: 0, reportsGenerated: 0, daysActive: 10, kids: 2 };
+  const steady = { role: 'owner' as const, tier: 'steady' as const, billing: 'annual' as const, status: 'active' as const, addons: [], grantedBonuses: [] };
+  // No first win yet: no 401(k)/kids pitch.
+  assert.ok(!evaluateTriggers({ ...base, entitlement: steady }).some((t) => t.target === 'solo401k'));
+  const won = evaluateTriggers({ ...base, entitlement: steady, firstValue: true });
+  assert.ok(won.some((t) => t.target === 'solo401k') && won.some((t) => t.target === 'hire-kids'));
+  // Tax season for a non-VIP points to VIP.
+  const season = evaluateTriggers({ ...base, entitlement: steady, today: new Date('2026-12-01') });
+  assert.equal(season.find((t) => t.id === 'addon-filing')?.target, 'vip');
+  assert.equal(memberStatus({ billing: 'monthly', monthsActive: 2 }).level, 'silver');
+  assert.equal(memberStatus({ billing: 'monthly', monthsActive: 7 }).level, 'gold');
+  assert.equal(memberStatus({ billing: 'annual', monthsActive: 0 }).level, 'diamond');
+  const t = evaluateTrial({ startedAt: '2026-01-01T00:00:00Z', today: new Date('2026-01-20T00:00:00Z'), firstReportAt: null, payrollDoneAt: null, reviewAt: null, socialAt: null, paidReferrals: 0 });
+  assert.equal(t.status, 'missed');
+  assert.equal(evaluateTrial({ startedAt: '2026-01-01T00:00:00Z', today: new Date('2026-02-01T00:00:00Z'), firstReportAt: '2026-01-02T00:00:00Z', payrollDoneAt: '2026-01-05T00:00:00Z', reviewAt: 'x', socialAt: 'y', paidReferrals: 3 }).status, 'met');
+  assert.equal(cpaValueUnlocked(1, 20), false);
+  assert.equal(cpaValueUnlocked(3, 20), true);
 });

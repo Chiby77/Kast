@@ -20,9 +20,9 @@ export function loadCheckup<T>(): T | null {
 }
 
 /** Starts a Whop checkout; returns false when checkout isn't available (message already shown). */
-export async function startCheckout(kind: 'tier' | 'upgrade' | 'rollover' | 'addon', item: string, billing: Billing = 'annual'): Promise<boolean> {
+export async function startCheckout(kind: 'tier' | 'upgrade' | 'rollover' | 'addon' | 'trial' | 'trial-fee', item: string, billing: Billing = 'annual', extra: { term?: number; acceptTerms?: boolean } = {}): Promise<boolean> {
   try {
-    const { url } = await api.post<{ url: string }>('/billing/checkout', { kind, item, billing });
+    const { url } = await api.post<{ url: string }>('/billing/checkout', { kind, item, billing, ...extra });
     window.location.href = url;
     return true;
   } catch (e) {

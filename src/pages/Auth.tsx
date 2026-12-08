@@ -36,6 +36,7 @@ export default function Auth({ mode }: { mode: 'login' | 'signup' }) {
       const me = await api.post<Me>(mode === 'login' ? '/auth/login' : '/auth/signup', { ...form, role, ref: storedRef(), pass: storedPass() });
       setMe(me);
       const plan = q.get('plan');
+      if (mode === 'signup' && plan === 'trial') return navigate('/plans?trial=1', true);
       if (mode === 'signup' && plan) {
         const ok = await startCheckout('tier', plan, (q.get('billing') as Billing) || 'annual');
         if (ok) return;

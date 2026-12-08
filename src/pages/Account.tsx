@@ -7,7 +7,7 @@ import { useSession } from '../lib/session';
 import { useRouter } from '../lib/router';
 import { api } from '../lib/api';
 import { nextPathFor } from './Auth';
-import { addonById, tierById } from '../../shared/catalog';
+import { TRIAL, addonById, tierById } from '../../shared/catalog';
 import { startCheckout } from '../lib/checkout';
 import { money } from '../components/ui';
 
@@ -52,6 +52,7 @@ export function PlansPage() {
             <Notice tone="warn">Online checkout is being switched on. Pick a plan and we'll email you the moment it's live — or ask your KAST contact to activate your account.</Notice>
           </div>
         ) : null}
+        {role === 'owner' && new URLSearchParams(window.location.search).get('trial') ? <TrialCard /> : null}
         <Pricing initialRole={role} lockRole />
       </main>
     </div>
@@ -147,6 +148,7 @@ function PostPurchaseOffer({ id, tierName, busy, onYes, onNo }: { id: string; ti
         <p className="kicker !text-[11px] text-gold">One-time offer · {money(a.price)}</p>
         <p className="mt-1 text-lg font-semibold">{a.title}</p>
         <p className="mt-2 text-sm leading-relaxed text-muted">{a.problem} {a.delivery}</p>
+        {a.anchor ? <p className="mt-2 text-sm leading-relaxed"><b>The usual way:</b> {a.anchor}</p> : null}
       </div>
       <Button className="mt-5 w-full" size="lg" loading={busy} onClick={onYes} icon={<ArrowRight className="size-4" />}>
         Yes, add it for {money(a.price)}
@@ -154,6 +156,41 @@ function PostPurchaseOffer({ id, tierName, busy, onYes, onNo }: { id: string; ti
       <button type="button" onClick={onNo} className="mt-3 w-full text-center text-sm text-muted hover:text-ink">
         No thanks, take me to my workspace
       </button>
+    </div>
+  );
+}
+
+function TrialCard() {
+  const [agree, setAgree] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const steady = tierById('steady')!;
+  return (
+    <div className="mx-auto mb-12 max-w-2xl rounded-3xl border border-gold/60 bg-gold/5 p-6 text-left sm:p-8">
+      <p className="kicker !text-[11px] text-gold">For owners whose cash is tight right now</p>
+      <h2 className="mt-2 text-2xl font-semibold">Use {steady.name} free for {TRIAL.days} days</h2>
+      <p className="mt-2 text-sm leading-relaxed text-muted">Put a card on file to reserve your spot. This is how we've always done it, so we only work with owners who follow through. Keep the 90 days free by doing three things:</p>
+      <ol className="mt-3 list-decimal space-y-1 pl-5 text-sm">
+        <li>Download your Audit Shield and set your new salary in payroll within {TRIAL.setupDays} days</li>
+        <li>Leave an honest review and share one public post about your result</li>
+        <li>Bring {TRIAL.referrals} business friends who join with your gift passes</li>
+      </ol>
+      <p className="mt-3 text-[13px] text-muted">Miss them (or cancel early) and a one-time {money(TRIAL.fee)} accountability fee is due on day {TRIAL.days}. After day {TRIAL.days}, {steady.name} continues at {money(steady.monthly)}/month; cancel any time.</p>
+      <label className="mt-4 flex items-start gap-2 text-sm">
+        <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} className="mt-1 size-4 accent-[#122620]" />
+        I understand the terms and the {money(TRIAL.fee)} fee if I don't complete them.
+      </label>
+      <Button
+        className="mt-4"
+        disabled={!agree}
+        loading={busy}
+        onClick={async () => {
+          setBusy(true);
+          await startCheckout('trial', 'steady', 'monthly', { acceptTerms: true });
+          setBusy(false);
+        }}
+      >
+        Put my card on file and start
+      </Button>
     </div>
   );
 }

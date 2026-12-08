@@ -12,12 +12,14 @@
 import crypto from 'node:crypto';
 import { ADDONS, TIERS, type Billing } from '../shared/catalog.js';
 
-export type CheckoutKind = 'tier' | 'upgrade' | 'rollover' | 'guest' | 'addon';
+export type CheckoutKind = 'tier' | 'upgrade' | 'rollover' | 'guest' | 'addon' | 'trial' | 'trial-fee';
 export interface CheckoutMeta {
   user_id: string;
   kind: CheckoutKind;
   item: string; // tier id or add-on id
   billing?: Billing;
+  /** Continuity prepay: months paid for (free months are added on top). */
+  term?: number;
 }
 
 const envKey = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]+/g, '_');
@@ -34,8 +36,14 @@ export function planEnvName(kind: CheckoutKind, item: string, billing?: Billing,
       return 'WHOP_PLAN_GUEST_STEADY';
     case 'addon':
       return `WHOP_PLAN_ADDON_${envKey(item)}`;
+    case 'trial':
+      return 'WHOP_PLAN_TRIAL_STEADY';
+    case 'trial-fee':
+      return 'WHOP_PLAN_TRIAL_FEE';
   }
 }
+
+export const prepayEnvName = (addon: string, months: number) => `WHOP_PLAN_ADDON_${envKey(addon)}_PREPAY_${months}`;
 
 export const planId = (name: string) => (process.env[name] || '').trim() || null;
 
@@ -53,6 +61,10 @@ export function billingChecklist() {
   rows.push({ env: 'WHOP_PLAN_GUEST_STEADY', label: 'Gift pass: Steady Cashflow annual, $100 off ($1,397)', set: !!planId('WHOP_PLAN_GUEST_STEADY') });
   for (const a of ADDONS.filter((x) => x.phase === 'now')) rows.push({ env: planEnvName('addon', a.id), label: `Add-on: ${a.title}`, set: !!planId(planEnvName('addon', a.id)) });
   rows.push({ env: 'WHOP_PLAN_ADDON_FILING_VIP', label: 'Add-on: Form 1120-S with $500 VIP voucher ($1,900)', set: !!planId('WHOP_PLAN_ADDON_FILING_VIP') });
+  for (const a of ADDONS.filter((x) => x.phase === 'now' && x.prepay))
+    for (const p of a.prepay!) rows.push({ env: prepayEnvName(a.id, p.months), label: `Prepay: ${a.title}, ${p.months} months ($${(a.price * p.months).toLocaleString('en-US')}, ${p.months + p.free} months of access)`, set: !!planId(prepayEnvName(a.id, p.months)) });
+  rows.push({ env: 'WHOP_PLAN_TRIAL_STEADY', label: 'Accountability trial: Steady Cashflow monthly ($159) with a 90-day free trial, card required', set: !!planId('WHOP_PLAN_TRIAL_STEADY') });
+  rows.push({ env: 'WHOP_PLAN_TRIAL_FEE', label: 'Accountability trial fee ($297 one-time)', set: !!planId('WHOP_PLAN_TRIAL_FEE') });
   return { apiKey: !!process.env.WHOP_API_KEY, companyId: !!process.env.WHOP_COMPANY_ID, webhookSecret: !!process.env.WHOP_WEBHOOK_SECRET, environment: whopEnv(), plans: rows };
 }
 
@@ -109,6 +121,13 @@ export function metaFromPlan(plan: string | undefined | null): Omit<CheckoutMeta
     if (rest === 'ROLLOVER_VIP') return { kind: 'rollover', item: 'vip', billing: 'annual' };
     if (rest === 'GUEST_STEADY') return { kind: 'guest', item: 'steady', billing: 'annual' };
     if (rest === 'ADDON_FILING_VIP') return { kind: 'addon', item: 'filing' };
+    if (rest === 'TRIAL_STEADY') return { kind: 'trial', item: 'steady', billing: 'monthly' };
+    if (rest === 'TRIAL_FEE') return { kind: 'trial-fee', item: 'steady' };
+    const pre = rest.match(/^ADDON_(.+)_PREPAY_(\d+)$/);
+    if (pre) {
+      const a = ADDONS.find((x) => envKey(x.id) === pre[1]);
+      if (a) return { kind: 'addon', item: a.id, term: Number(pre[2]) };
+    }
     if (rest.startsWith('ADDON_')) {
       const a = ADDONS.find((x) => envKey(x.id) === rest.slice(6));
       if (a) return { kind: 'addon', item: a.id };

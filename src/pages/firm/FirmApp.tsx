@@ -15,6 +15,7 @@ import { hasFeature, nextTier, tierById, upgradeDifference, type Tier } from '..
 import { DEFAULT_PLAN, type OwnerPlan } from '../../../shared/defaults';
 import { industryById, US_STATES } from '../../../shared/constants';
 import { STAFF_SOP, STAFF_SOP_TIME } from '../../../shared/playbooks';
+import { MemberBadge } from '../owner/services';
 import type { AgentOutput } from '../../../server/agent';
 
 type FirmData = any;
@@ -91,7 +92,7 @@ export default function FirmApp() {
   else if (!f || !f.firm) view = <Spinner label="Loading your firm" />;
   else view = { '': <Overview />, clients: <Clients />, scanner: <Scanner />, agent: <Agent />, packages: <Packages />, brand: <Brand />, vault: <Vault />, leads: <Leads />, addons: <Addons />, rewards: <FirmRewards />, settings: <FirmSettings /> }[sub] ?? <Overview />;
   return (
-    <AppShell nav={nav} home="/firm" settings="/firm/settings">
+    <AppShell nav={nav} home="/firm" settings="/firm/settings" status={f?.member ? <MemberBadge m={f.member} /> : null}>
       {tabs && f?.firm ? (
         <div className="-mt-2 mb-6 flex gap-1 overflow-x-auto border-b border-line">
           {tabs.map((t: any) => (
@@ -155,6 +156,7 @@ function Overview() {
           <Button onClick={() => (t.kind === 'upgrade' ? up(t.target) : (window.location.href = '/firm/addons'))}>{t.cta}</Button>
         </Card>
       ))}
+      {f.launch && f.launch.status !== 'done' ? <LaunchUpload /> : null}
       <FirmKpis />
       <FirmActivationBar />
       <MajorMovesInbox />
@@ -890,7 +892,9 @@ function Addons() {
             </div>
             <p className="mt-1">{a.problem}</p>
             <p className="mt-1 text-sm text-muted">{a.delivery}</p>
-            {a.signupBonus ? <p className="mt-1 text-sm text-emerald">Bonus: {a.signupBonus}</p> : null}
+            {a.signupBonus ? <p className="mt-2 rounded-xl bg-gold/10 px-3 py-2 text-sm"><b>Join today and get:</b> {a.signupBonus}</p> : null}
+            {a.anchor ? <p className="mt-2 text-xs text-muted">The usual way: {a.anchor}</p> : null}
+            {a.id === 'white-label-launch' && a.owned ? <div className="mt-4"><LaunchUpload /></div> : null}
           </div>
           <div className="lg:text-right">
             <p className="num serif text-3xl font-semibold">
@@ -921,6 +925,31 @@ function Addons() {
               >
                 {a.requested === 'requested' ? 'Requested' : a.purchasable ? 'Add' : 'Request'}
               </Button>
+            ) : null}
+            {!a.owned && a.prepayOptions?.length ? (
+              <div className="mt-2 space-y-1">
+                {a.prepayOptions.map((p: any) => (
+                  <Button
+                    key={p.months}
+                    size="sm"
+                    variant="outline"
+                    onClick={async () => {
+                      try {
+                        const r = await api.post(`/addons/${a.id}`, { term: p.months });
+                        if (r.url) window.location.href = r.url;
+                        else {
+                          toast('Request received — we\'ll be in touch within one business day.');
+                          reload();
+                        }
+                      } catch (e) {
+                        toast(e instanceof ApiError ? e.message : 'Could not start that.', 'bad');
+                      }
+                    }}
+                  >
+                    Prepay {p.months} mo ({money(p.price)}) + {p.free} free
+                  </Button>
+                ))}
+              </div>
             ) : null}
           </div>
         </Card>
@@ -1482,6 +1511,78 @@ function FirmRewards() {
           </Button>
         </div>
       </Card>
+    </div>
+  );
+}
+
+/** 48-hour launch: logo, colour and client list in one card; we do the rest. */
+function LaunchUpload() {
+  const { f, reload } = useFirm();
+  const l = f.launch;
+  const [logo, setLogo] = useState<string | null>(null);
+  const [csv, setCsv] = useState<string | null>(null);
+  const [csvName, setCsvName] = useState('');
+  const [color, setColor] = useState<string>(l?.color || f.brand?.color || '#122620');
+  const [busy, setBusy] = useState(false);
+  if (l?.status === 'done') return <Notice tone="good">Your branded portal and client list are live.</Notice>;
+  const read = (file: File, as: 'url' | 'text') =>
+    new Promise<string>((ok, no) => {
+      const r = new FileReader();
+      r.onload = () => ok(String(r.result));
+      r.onerror = no;
+      if (as === 'url') r.readAsDataURL(file);
+      else r.readAsText(file);
+    });
+  return (
+    <div className="rounded-2xl border border-gold/50 bg-gold/5 p-4">
+      <p className="text-sm font-semibold">{l?.status === 'waiting' ? `Files received${l.csv_rows ? ` (${l.csv_rows} clients)` : ''}. Your portal is being built; we'll email you when it's live.` : 'Send us three things and we build your portal within 48 hours'}</p>
+      <div className="mt-3 grid gap-3 sm:grid-cols-3">
+        <label className="cursor-pointer rounded-xl border border-dashed border-line bg-white p-3 text-center text-xs">
+          {logo || l?.has_logo ? '✓ Logo ready' : '1. Upload firm logo (PNG/JPG)'}
+          <input type="file" accept="image/png,image/jpeg" className="hidden" onChange={async (e) => { const file = e.target.files?.[0]; if (file) setLogo(await read(file, 'url')); }} />
+        </label>
+        <label className="flex items-center justify-center gap-2 rounded-xl border border-line bg-white p-3 text-xs">
+          2. Brand colour <input type="color" value={color} onChange={(e) => setColor(e.target.value)} className="size-7 cursor-pointer rounded" />
+        </label>
+        <label className="cursor-pointer rounded-xl border border-dashed border-line bg-white p-3 text-center text-xs">
+          {csv ? `✓ ${csvName}` : l?.csv_rows ? `✓ ${l.csv_rows} clients sent` : '3. Upload client list (CSV)'}
+          <input type="file" accept=".csv,text/csv" className="hidden" onChange={async (e) => { const file = e.target.files?.[0]; if (file) { setCsv(await read(file, 'text')); setCsvName(file.name); } }} />
+        </label>
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <Button
+          size="sm"
+          loading={busy}
+          disabled={!logo && !csv && l?.color === color}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              await api.post('/firm/launch', { logoDataUrl: logo ?? undefined, csv: csv ?? undefined, color });
+              toast('Sent. The 48-hour clock starts once we have your logo and list.');
+              setLogo(null);
+              setCsv(null);
+              reload();
+            } catch (e) {
+              toast(e instanceof ApiError ? e.message : 'Upload failed.', 'bad');
+            }
+            setBusy(false);
+          }}
+        >
+          Send to the KAST team
+        </Button>
+        <button
+          type="button"
+          className="text-xs font-semibold text-emerald underline"
+          onClick={() => {
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(new Blob([ROSTER_TEMPLATE], { type: 'text/csv' }));
+            a.download = 'kast-client-list-template.csv';
+            a.click();
+          }}
+        >
+          Download the sample CSV
+        </button>
+      </div>
     </div>
   );
 }
